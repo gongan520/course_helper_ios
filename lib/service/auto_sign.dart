@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../api/active.dart';
@@ -13,6 +15,7 @@ import '../push/notification.dart';
 import '../session/account.dart';
 import '../setting/course_setting.dart';
 import '../utils/logger.dart';
+import '../utils/geocode.dart';
 import '../utils/storage.dart';
 import '../platform.dart';
 import 'live_activity.dart';
@@ -84,11 +87,18 @@ class AutoSignConfig {
   Map<String, String> accountModes; // uid -> AutoSignMode.name
   bool notifyOnResult; // 签到成功/失败时是否弹系统通知
 
+  /// 雨课堂定位签到：是否自动跟随课堂中心坐标。
+  ///
+  /// 开启后，资格接口下发 centerLat/centerLng/radiusM 时直接用课堂中心提交，
+  /// 不需要每门课手动配置位置；关闭后回退到旧的「按课程配置位置」行为。
+  bool autoLocationCheckIn;
+
   AutoSignConfig({
     this.pollIntervalSeconds = 30,
     Map<String, ScheduledAccountConfig>? scheduledAccounts,
     Map<String, String>? accountModes,
     this.notifyOnResult = true,
+    this.autoLocationCheckIn = true,
   })  : scheduledAccounts = scheduledAccounts ?? {},
         accountModes = accountModes ?? {};
 
@@ -112,6 +122,7 @@ class AutoSignConfig {
             ?.map((k, v) => MapEntry(k.toString(), v.toString()))
             ?? {},
         notifyOnResult: map['notifyOnResult'] ?? true,
+        autoLocationCheckIn: map['autoLocationCheckIn'] ?? true,
       );
     } catch (e) {
       logger.e('加载自动签到配置失败: $e');
@@ -126,6 +137,7 @@ class AutoSignConfig {
           scheduledAccounts.map((k, v) => MapEntry(k, v.toJson())),
       'accountModes': accountModes,
       'notifyOnResult': notifyOnResult,
+      'autoLocationCheckIn': autoLocationCheckIn,
     }));
   }
 
@@ -179,12 +191,69 @@ class PendingManualSign {
   });
 }
 
+/// 手动模式下「已自动准备好坐标、等用户点一下」的定位签到。
+class PendingLocationSign {
+  final String uid;
+  final String userName;
+  final String courseName;
+  final String courseId;
+  final String lessonId;
+  final double lat;
+  final double lng;
+  final double radiusM;
+  final String address;
+  final String? session;
+  final DateTime detectedAt;
+
+  PendingLocationSign({
+    required this.uid,
+    required this.userName,
+    required this.courseName,
+    required this.courseId,
+    required this.lessonId,
+    required this.lat,
+    required this.lng,
+    required this.address,
+    required this.detectedAt,
+    this.radiusM = 0,
+    this.session,
+  });
+
+  String get key => '$uid|$lessonId';
+}
+
+/// 托管遇到 50070（服务端强制动态二维码校验）且确认未签时，
+/// 放进待扫码清单，让用户一键去扫。
+class PendingQrSign {
+  final String uid;
+  final String userName;
+  final String courseName;
+  final String courseId;
+  final String lessonId;
+  final DateTime detectedAt;
+  DateTime lastNotifiedAt;
+  DateTime? lastAutoAttemptAt;
+
+  PendingQrSign({
+    required this.uid,
+    required this.userName,
+    required this.courseName,
+    required this.courseId,
+    required this.lessonId,
+    required this.detectedAt,
+    DateTime? lastNotifiedAt,
+    this.lastAutoAttemptAt,
+  }) : lastNotifiedAt = lastNotifiedAt ?? detectedAt;
+
+  String get key => '$uid|$lessonId';
+}
+
 /// 自动签到服务
 ///
 /// 功能：
 /// 1. 托管（自动）：雨课堂轮询正在上课的课自动签到；学习通收到环信推送自动签
 /// 2. 定时：到固定时间点自动签到
-/// 3. 手动：不自动，保持原样
+/// 3. 手动：不自动提交，但会**自动检测并准备好坐标**，用户点一下即可签到
 ///
 /// 每个账号独立设置模式（托管/定时/手动）。
 class AutoSignService {
@@ -235,6 +304,25 @@ class AutoSignService {
   void markChaoxingManuallySigned(String activeId) =>
       _pendingChaoxingManualIds.remove(activeId);
 
+  // 手动模式的雨课堂定位签到：已自动解析好坐标，等用户点一下
+  final Map<String, PendingLocationSign> _pendingLocationSigns = {};
+  Map<String, PendingLocationSign> get pendingLocationSigns =>
+      Map.unmodifiable(_pendingLocationSigns);
+
+  // 托管遇到 50070 且确认未签：待扫码清单，UI 显示「去扫码」卡片
+  final Map<String, PendingQrSign> _pendingQrSigns = {};
+  Map<String, PendingQrSign> get pendingQrSigns =>
+      Map.unmodifiable(_pendingQrSigns);
+
+  /// 待签列表变化时自增，UI 用它触发重绘
+  final ValueNotifier<int> pendingLocationRevision = ValueNotifier<int>(0);
+
+  void _bumpPendingRevision() {
+    try {
+      pendingLocationRevision.value = pendingLocationRevision.value + 1;
+    } catch (_) {}
+  }
+
   bool get isRunning => _pollTimer != null;
 
   /// 初始化并启动后台任务
@@ -259,8 +347,9 @@ class AutoSignService {
     _liveHeartbeatTimer?.cancel();
     _liveHeartbeatTimer = null;
 
-    // 没有任何账号开启自动/定时则完全不轮询
-    if (!_config.hasAnyActive) {
+    // 没有任何账号需要关注（托管/定时/手动都没有）则完全不轮询。
+    // 手动的账号也要轮询：只检测、不提交，把定位签到准备好等用户点一下。
+    if (!_hasAnyAccountToWatch) {
       // 关闭灵动岛
       LiveActivity().hide();
       return;
@@ -294,17 +383,20 @@ class AutoSignService {
       // 启动灵动岛：宠物上线，表示 App 正在后台运行。
       // 延后 2 秒再请求：冷启动瞬间 App 还未进入 active 状态，
       // 此时 Activity.request 可能被系统拒绝，导致「每次启动都不显示」。
-      Future.delayed(const Duration(seconds: 2), () {
-        if (_pollTimer == null) return; // 期间被关闭
-        _rollLiveCountIfNeeded();
-        LiveActivity().show(
-          statusText: '蜡笔小新正在守护你的课堂',
-          stats: _liveStats,
-          mood: PetMood.idle,
-          signedCount: _liveSignedCount,
-          signedAccounts: _liveLastAccounts,
-        );
-      });
+      // 只有托管/定时账号才显示灵动岛，纯手动不显示。
+      if (_config.hasAnyActive) {
+        Future.delayed(const Duration(seconds: 2), () {
+          if (_pollTimer == null) return; // 期间被关闭
+          _rollLiveCountIfNeeded();
+          LiveActivity().show(
+            statusText: '蜡笔小新正在守护你的课堂',
+            stats: _liveStats,
+            mood: PetMood.idle,
+            signedCount: _liveSignedCount,
+            signedAccounts: _liveLastAccounts,
+          );
+        });
+      }
     }
   }
 
@@ -493,17 +585,26 @@ class AutoSignService {
   ///
   /// [scheduledOnly] 为 true 时只处理「定时」模式的账号，否则处理「托管」+「定时」。
   Future<void> _pollSignIns({bool scheduledOnly = false}) async {
-    if (!_config.hasAnyActive) return;
+    if (!_hasAnyAccountToWatch) return;
     try {
-      if (PlatformManager().isRainClassroom) {
-        await _pollRainClassroom(scheduledOnly: scheduledOnly);
-      } else {
-        await _pollChaoxing(scheduledOnly: scheduledOnly);
-      }
+      // 双平台并行：两条链路各自处理自己平台的账号
+      await _pollRainClassroom(scheduledOnly: scheduledOnly);
+      await _pollChaoxing(scheduledOnly: scheduledOnly);
+      _prunePendingQr();
+      // 手动模式：只检测定位签到、准备好坐标，不提交
+      await _scanManualLocationPending();
     } catch (e, st) {
       logger.e('轮询签到失败: $e\n$st');
     }
   }
+
+  /// 是否有任何需要关注的账号（托管 / 定时 / 手动）
+  bool get _hasAnyAccountToWatch =>
+      _config.hasAnyActive || _hasManualAccounts;
+
+  /// 是否存在状态正常的手动账号
+  bool get _hasManualAccounts => AccountManager.allAccounts.any(
+      (u) => u.status && _config.modeOf(u.uid) == AutoSignMode.manual);
 
   /// 当前应参与自动化（自动签到 / 后台自动答题）的账号：
   /// 托管模式 + 定时模式（且已落在设定时间段内）。
@@ -546,7 +647,9 @@ class AutoSignService {
 
   /// 雨课堂：轮询正在上课的课程，对托管/定时账号自动签到
   Future<void> _pollRainClassroom({required bool scheduledOnly}) async {
-    final accounts = _accountsForPoll(scheduledOnly: scheduledOnly);
+    final accounts = _accountsForPoll(scheduledOnly: scheduledOnly)
+        .where((u) => u.isRainClassroom)
+        .toList();
     if (accounts.isEmpty) return;
 
     for (final user in accounts) {
@@ -614,34 +717,50 @@ class AutoSignService {
           // 直接签到（checkIn 内部会 joinIfNotIn 进班并返回结果）
           final result = await api.checkIn(lessonId);
           if (result == 0) {
-            logger.i('雨课堂账号 ${user.name} 自动签到成功: $courseName ($lessonId)');
-            _showNotification('雨课堂签到成功', '${user.name} 已签到 $courseName', threadId: user.uid);
-            _recordSignHistory(
-              account: user.name,
-              platform: '雨课堂',
-              course: courseName,
-              signType: '普通签到',
-              result: '成功',
-            );
-            // 签到成功后才标记已处理，避免下一轮重复签到
-            _processedIds.add(key);
-            // 位置签到补全
-            await _autoRainLocationCheckIn(user, api, courseName, courseId, lessonId);
+            logger.i('雨课堂账号 ${user.name} 已进入课堂并完成普通签到: $courseName ($lessonId)');
+            // 先判定签到方式：需要定位签到就走定位链路，否则就是普通签到。
+            // 判定和提交都在 _autoRainLocationCheckIn 里完成。
+            final loc = await _autoRainLocationCheckIn(
+                user, api, courseName, courseId, lessonId);
+            if (loc == _LocResult.notNeeded) {
+              _recordSignHistory(
+                account: user.name,
+                platform: '雨课堂',
+                course: courseName,
+                signType: '普通签到',
+                result: '成功',
+              );
+              _showNotification(
+                  '雨课堂签到成功', '${user.name} 已签到 $courseName', threadId: user.uid);
+            }
+            if (loc != _LocResult.retry) {
+              _processedIds.add(key);
+            }
           } else if (result == 50070) {
-            // 动态二维码签到降级：确认状态并记入待手动清单（终态，标记已处理）
-            await _handleRainDynamicQrCode(user, api, courseName, courseId, lessonId);
-            _processedIds.add(key);
+            // 确认状态：已签才标记终态；未签保留待扫码，下一轮继续复查，
+            // 避免「一次没签上就被永久跳过」。
+            final done = await _handleRainDynamicQrCode(
+                user, api, courseName, courseId, lessonId);
+            if (done) _processedIds.add(key);
           } else {
-            // 失败（如签到尚未开始）：不标记已处理，下一轮继续重试，
-            // 保证老师中途发起的签到能被后续轮询捕获
-            logger.w('雨课堂账号 ${user.name} 课程 $courseName 签到返回码: $result');
-            _recordSignHistory(
-              account: user.name,
-              platform: '雨课堂',
-              course: courseName,
-              signType: '普通签到',
-              result: '失败(返回码 $result)',
-            );
+            // 有些课堂的定位签到是独立链路，普通签到会直接返回非 0。
+            // 再查一次资格：确实要求定位签到就补交，不要求则保持原来的重试逻辑。
+            final loc = await _autoRainLocationCheckIn(
+                user, api, courseName, courseId, lessonId);
+            if (loc == _LocResult.done) {
+              _processedIds.add(key);
+            } else {
+              // 失败（如签到尚未开始）：不标记已处理，下一轮继续重试，
+              // 保证老师中途发起的签到能被后续轮询捕获
+              logger.w('雨课堂账号 ${user.name} 课程 $courseName 签到返回码: $result');
+              _recordSignHistory(
+                account: user.name,
+                platform: '雨课堂',
+                course: courseName,
+                signType: '普通签到',
+                result: '失败(返回码 $result)',
+              );
+            }
           }
         } finally {
           _inProgressIds.remove(key);
@@ -650,24 +769,39 @@ class AutoSignService {
     }
   }
 
-  /// 动态二维码签到（50070）降级处理：尝试确认签到状态，未签则记入待手动清单
-  Future<void> _handleRainDynamicQrCode(
+  /// 动态二维码（50070）处理。
+  ///
+  /// 50070 只说明「这节课要求动态码校验」，并不等于没签上：
+  /// 先复查 eligibility，已签就直接记成功。
+  ///
+  /// 确认未签时**不能标记终态**——动态码是服务端签发并登记在注册表里的短码，
+  /// 客户端算不出来（伪造会返回 50033），只能等用户去扫。
+  /// 因此这里放进待扫码清单、提供「去扫码」卡片，并返回 false 让下一轮继续复查：
+  /// 万一下一轮服务端已记录，或老师切换了签到方式，都能自动接上。
+  ///
+  /// 返回 true 表示已处理完（已签），可以标记 processed。
+  Future<bool> _handleRainDynamicQrCode(
     User user,
     RCCourseApi api,
     String courseName,
     String courseId,
     String lessonId,
   ) async {
-    // 尝试确认当前签到状态
+    final key = '${user.uid}|$lessonId';
+    final pendingKey = 'rc|${user.uid}|$lessonId';
+
     Map<String, dynamic>? status;
     try {
-      status = await api.getCheckIn();
+      status = await api.getCheckIn(lessonId: lessonId);
     } catch (e) {
       logger.w('雨课堂账号 ${user.name} 查询签到状态失败: $e');
     }
 
     if (status != null && status['signed'] == true) {
       logger.i('雨课堂账号 ${user.name} 课程 $courseName 已签到（动态二维码状态确认）');
+      _pendingQrSigns.remove(key);
+      _pendingManualSigns.remove(pendingKey);
+      _bumpPendingRevision();
       _showNotification('雨课堂签到成功', '${user.name} 已签到 $courseName', threadId: user.uid);
       _recordSignHistory(
         account: user.name,
@@ -676,30 +810,166 @@ class AutoSignService {
         signType: '普通签到',
         result: '成功',
       );
-      return;
+      return true;
     }
 
-    // 记录到待手动清单并通知
-    _pendingManualSigns['rc|${user.uid}|$lessonId'] = PendingManualSign(
+    // 未签时先尝试自动补救：换扫码入口 source、裸码 scan、抓服务端下发的动态码。
+    // 60 秒冷却，避免每轮轮询都打一串请求。
+    final now = DateTime.now();
+    final prev = _pendingQrSigns[key];
+    final canAutoTry = prev?.lastAutoAttemptAt == null ||
+        now.difference(prev!.lastAutoAttemptAt!) > const Duration(seconds: 60);
+
+    if (canAutoTry) {
+      final ok = await _tryAutoDynamicQr(user, api, courseName, lessonId);
+      if (ok) {
+        _pendingQrSigns.remove(key);
+        _pendingManualSigns.remove(pendingKey);
+        _bumpPendingRevision();
+        logger.i('雨课堂账号 ${user.name} 课程 $courseName 动态二维码自动签到成功');
+        _showNotification(
+            '雨课堂签到成功', '${user.name} 已签到 $courseName（动态码）', threadId: user.uid);
+        _recordSignHistory(
+          account: user.name,
+          platform: '雨课堂',
+          course: courseName,
+          signType: '动态二维码',
+          result: '成功',
+        );
+        return true;
+      }
+    }
+
+    // 还没签上：进待扫码清单。通知做冷却，避免每轮轮询都弹一次
+    final existed = _pendingQrSigns[key];
+    _pendingQrSigns[key] = PendingQrSign(
+      uid: user.uid,
+      userName: user.name,
+      courseName: courseName,
+      courseId: courseId,
+      lessonId: lessonId,
+      detectedAt: existed?.detectedAt ?? now,
+      lastNotifiedAt: existed?.lastNotifiedAt ?? now,
+      lastAutoAttemptAt: canAutoTry ? now : existed?.lastAutoAttemptAt,
+    );
+    _pendingManualSigns[pendingKey] = PendingManualSign(
       userName: user.name,
       courseName: courseName,
       courseId: courseId,
       lessonId: lessonId,
       time: DateTime.now(),
     );
-    logger.w('雨课堂账号 ${user.name} 课程 $courseName 开启动态二维码签到，需手动扫码');
-    _showNotification('雨课堂需手动签到', '${user.name} 课程 $courseName 需手动扫码', threadId: user.uid);
-    _recordSignHistory(
-      account: user.name,
-      platform: '雨课堂',
-      course: courseName,
-      signType: '普通签到',
-      result: '需手动扫码',
-    );
+
+    final shouldNotify = existed == null ||
+        now.difference(existed.lastNotifiedAt) > const Duration(minutes: 5);
+    if (shouldNotify) {
+      _pendingQrSigns[key]!.lastNotifiedAt = now;
+      logger.w('雨课堂账号 ${user.name} 课程 $courseName 动态二维码未签，需扫码');
+      _showNotification(
+        '雨课堂需扫码',
+        '${user.name} 课程 $courseName 要求动态二维码，点「去扫码」即可',
+        threadId: user.uid,
+      );
+      _recordSignHistory(
+        account: user.name,
+        platform: '雨课堂',
+        course: courseName,
+        signType: '动态二维码',
+        result: '待扫码',
+      );
+    }
+    _bumpPendingRevision();
+    return false;
   }
 
-  /// 位置签到补全：checkIn 成功后若需要位置签到，用课程配置的位置自动提交
-  Future<void> _autoRainLocationCheckIn(
+  /// 50070 自动补救链：任意一步成功就返回 true。
+  ///
+  /// 依次尝试：
+  /// 1. 用扫码入口 source=42 / 通用 source=46 重新签到（部分服务端按 source 判定）
+  /// 2. 把 lessonId 当裸码交给 `/api/v3/app/scan`
+  /// 3. 从签到详情/课堂信息/签到列表里找服务端下发的动态码，再 scan
+  Future<bool> _tryAutoDynamicQr(
+    User user,
+    RCCourseApi api,
+    String courseName,
+    String lessonId,
+  ) async {
+    for (final source in const [42, 46]) {
+      try {
+        final code = await api.checkIn(lessonId, source: source);
+        logger.i('动态码补救：${user.name} · $courseName source=$source 返回 $code');
+        if (code == 0) return true;
+      } catch (e) {
+        logger.w('动态码补救：source=$source 异常 $e');
+      }
+    }
+
+    try {
+      final code = await api.scan(lessonId);
+      logger.i('动态码补救：${user.name} · $courseName scan(lessonId) 返回 $code');
+      if (code == 0) return true;
+    } catch (e) {
+      logger.w('动态码补救：scan(lessonId) 异常 $e');
+    }
+
+    try {
+      final payload = await api.fetchDynamicQrPayload(lessonId);
+      if (payload == null || payload.isEmpty) {
+        logger.i('动态码补救：${user.name} · $courseName 服务端未下发码');
+        return false;
+      }
+      final code = await api.scan(payload);
+      logger.i('动态码补救：${user.name} · $courseName 抓到码后 scan 返回 $code');
+      if (code == 0) return true;
+    } catch (e) {
+      logger.w('动态码补救：抓码异常 $e');
+    }
+
+    return false;
+  }
+
+  /// 扫码完成后清掉待扫码条目（扫码入口调用）
+  void resolveQrPending(String lessonId) {
+    final keys = _pendingQrSigns.keys
+        .where((k) => k.endsWith('|$lessonId'))
+        .toList();
+    if (keys.isEmpty) return;
+    for (final k in keys) {
+      _pendingQrSigns.remove(k);
+    }
+    final manualKeys = _pendingManualSigns.keys
+        .where((k) => k.endsWith('|$lessonId'))
+        .toList();
+    for (final k in manualKeys) {
+      _pendingManualSigns.remove(k);
+    }
+    _bumpPendingRevision();
+  }
+
+  /// 清理过期的待扫码条目（课堂结束后不会再有轮询，避免一直挂卡片）
+  void _prunePendingQr() {
+    final now = DateTime.now();
+    final stale = _pendingQrSigns.entries
+        .where((e) => now.difference(e.value.detectedAt) > const Duration(hours: 2))
+        .map((e) => e.key)
+        .toList();
+    if (stale.isEmpty) return;
+    for (final k in stale) {
+      _pendingQrSigns.remove(k);
+    }
+    _bumpPendingRevision();
+  }
+
+  /// 位置签到补全：checkIn 成功后若需要位置签到，自动读取课堂中心坐标提交。
+  ///
+  /// 雨课堂学生端「定位签到资格」接口会下发 `centerLat / centerLng / radiusM`
+  /// （老师设定的课堂中心与允许半径）。拿到中心点后直接按 `source: 54`
+  /// 提交该坐标即可 —— 服务端只校验「上报坐标是否在半径内」，
+  /// 所以**不需要伪造系统定位**，也不需要越狱。
+  ///
+  /// 服务端没下发坐标（老版本 / 字段缺失）或用户关掉「自动定位签到」时，
+  /// 回退到课程里手工配置的位置。
+  Future<_LocResult> _autoRainLocationCheckIn(
     User user,
     RCCourseApi api,
     String courseName,
@@ -708,18 +978,70 @@ class AutoSignService {
   ) async {
     Map<String, dynamic>? status;
     try {
-      status = await api.getCheckIn();
+      status = await api.getCheckIn(lessonId: lessonId);
     } catch (e) {
       logger.w('雨课堂账号 ${user.name} 查询位置签到状态失败: $e');
     }
-    if (status == null) return;
-    if (status['signed'] == true) return; // 已签到
-    if (status['needLocationSignIn'] != true) return; // 无需位置签到
+    if (status == null) return _LocResult.retry;
+    if (status['signed'] == true) return _LocResult.done; // 已签到
+    if (status['needLocationSignIn'] != true) return _LocResult.notNeeded; // 无需位置签到
 
-    final settings = await CourseSetting.getSettings(courseId);
-    final location = settings?.location;
-    if (location == null) {
-      logger.w('雨课堂账号 ${user.name} 课程 $courseName 需要位置签到，但未配置位置');
+    // session 可能是字符串 id，也可能是对象（{id:...} / {session:...}）
+    final rawSession = status['session'];
+    final session = rawSession is String
+        ? rawSession
+        : (rawSession is Map
+            ? (rawSession['id'] ?? rawSession['session'])?.toString()
+            : null);
+    final radius = _asDouble(status['radiusM']) ?? 0;
+
+    _GeoPoint? target;
+    var address = '';
+
+    // 1) 优先：服务端下发的课堂中心坐标（老师设定的定位点）
+    if (_config.autoLocationCheckIn) {
+      target = _readCenter(status);
+      if (target != null) {
+        address =
+            (status['address'] ?? status['locationName'] ?? '').toString().trim();
+        logger.i('雨课堂账号 ${user.name} 课程 $courseName 定位签到：'
+            '课堂中心 ${target.lat.toStringAsFixed(6)},${target.lng.toStringAsFixed(6)}'
+            ' 半径 ${radius.toStringAsFixed(0)}m');
+
+        // 自动回写课程配置：课程设置页能直接看到这次检测到的定位点，
+        // 以后服务端没下发坐标时也能拿它兜底，不用再手动填。
+        try {
+          await CourseSetting.updateLocation(
+            courseId,
+            CourseLocation(
+              address: address.isEmpty ? '课堂定位点' : address,
+              latitude: target.lat.toStringAsFixed(6),
+              longitude: target.lng.toStringAsFixed(6),
+            ),
+          );
+        } catch (e) {
+          logger.w('雨课堂账号 ${user.name} 回写课程定位失败: $e');
+        }
+      }
+    }
+
+    // 2) 回退：课程里手工配置的位置
+    if (target == null) {
+      final settings = await CourseSetting.getSettings(courseId);
+      final location = settings?.location;
+      if (location != null) {
+        final lat = _asDouble(location.latitude);
+        final lng = _asDouble(location.longitude);
+        if (lat != null && lng != null) {
+          target = _GeoPoint(lat, lng);
+          if (address.isEmpty) address = location.address;
+        }
+      }
+    }
+
+    if (target == null) {
+      logger.w('雨课堂账号 ${user.name} 课程 $courseName 需要位置签到，'
+          '但服务端未下发课堂坐标且未配置位置');
       _showNotification(
           '雨课堂需手动签到', '${user.name} 课程 $courseName 需要位置签到，请手动签到', threadId: user.uid);
       _recordSignHistory(
@@ -727,27 +1049,35 @@ class AutoSignService {
         platform: '雨课堂',
         course: courseName,
         signType: '位置签到',
-        result: '未配置位置',
+        result: '未获取到定位点',
       );
-      return;
-    }
-    final lat = double.tryParse(location.latitude);
-    final lng = double.tryParse(location.longitude);
-    if (lat == null || lng == null) {
-      logger.w('雨课堂账号 ${user.name} 课程 $courseName 位置配置无效');
-      _recordSignHistory(
-        account: user.name,
-        platform: '雨课堂',
-        course: courseName,
-        signType: '位置签到',
-        result: '位置配置无效',
-      );
-      return;
+      return _LocResult.done;
     }
 
-    final submit = await api.submitLocationCheckIn(lessonId, lat, lng, location.address);
+    // 在允许半径内做小幅随机偏移：多账号坐标完全重合太机械，
+    // 偏移量控制在半径 20% 且不超过 30 米，不会影响「是否在范围内」的判定。
+    final point = _jitterWithinRadius(target, radius);
+    if (address.isEmpty) address = '课堂定位点';
+
+    // 提交失败时在本次调用内重试两次（间隔 4 秒），避免要等下一轮轮询
+    Map<String, dynamic>? submit;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      submit = await api.submitLocationCheckIn(
+        lessonId,
+        point.lat,
+        point.lng,
+        address,
+        session: session,
+      );
+      if (submit != null && submit['code'] == 0) break;
+      if (attempt < 2) {
+        await Future.delayed(const Duration(seconds: 4));
+      }
+    }
+
     if (submit != null && submit['code'] == 0) {
-      logger.i('雨课堂账号 ${user.name} 课程 $courseName 位置签到成功');
+      logger.i('雨课堂账号 ${user.name} 课程 $courseName 位置签到成功'
+          '（${point.lat.toStringAsFixed(6)},${point.lng.toStringAsFixed(6)}）');
       _showNotification('雨课堂签到成功', '${user.name} 已签到 $courseName（位置）', threadId: user.uid);
       _recordSignHistory(
         account: user.name,
@@ -756,6 +1086,7 @@ class AutoSignService {
         signType: '位置签到',
         result: '成功',
       );
+      return _LocResult.done;
     } else {
       logger.w('雨课堂账号 ${user.name} 课程 $courseName 位置签到失败: $submit');
       _recordSignHistory(
@@ -765,16 +1096,255 @@ class AutoSignService {
         signType: '位置签到',
         result: '失败',
       );
+      return _LocResult.retry;
     }
+  }
+
+  // ============ 手动模式：检测并准备定位签到 ============
+
+  /// 只检测、不提交。
+  ///
+  /// 手动账号也会跟着轮询：把「需要定位签到且未签」的课堂放进待签清单，
+  /// 坐标从资格接口取好。用户点「一键签到」时才真正提交。
+  Future<void> _scanManualLocationPending() async {
+    final manualAccounts = _accountsFor(AutoSignMode.manual)
+        .where((u) => u.isRainClassroom)
+        .toList();
+    if (manualAccounts.isEmpty) {
+      if (_pendingLocationSigns.isNotEmpty) {
+        _pendingLocationSigns.clear();
+        _bumpPendingRevision();
+      }
+      return;
+    }
+
+    final alive = <String>{};
+
+    for (final user in manualAccounts) {
+      List<dynamic>? onLesson;
+      try {
+        onLesson = await RCCourseApi.getOnLesson(userId: user.uid);
+      } catch (e) {
+        logger.w('手动检测：拉取 ${user.name} 上课列表失败: $e');
+        continue;
+      }
+      if (onLesson == null || onLesson.isEmpty) continue;
+
+      Set<String>? ownCourseIds = _courseCache[user.uid];
+      final cachedAt = _courseCacheAt[user.uid];
+      final expired =
+          cachedAt == null || DateTime.now().difference(cachedAt) > _courseCacheTtl;
+      if (ownCourseIds == null || expired) {
+        try {
+          ownCourseIds = await RCCourseApi.getOwnCourseIds(userId: user.uid);
+          if (ownCourseIds != null && ownCourseIds.isNotEmpty) {
+            _courseCache[user.uid] = ownCourseIds;
+            _courseCacheAt[user.uid] = DateTime.now();
+          }
+        } catch (_) {}
+      }
+      if (ownCourseIds == null) continue;
+
+      for (final lesson in onLesson) {
+        final lessonId = lesson['lessonId']?.toString();
+        if (lessonId == null || lessonId.isEmpty) continue;
+
+        final courseId = lesson['courseId']?.toString() ?? '';
+        if (courseId.isEmpty || !ownCourseIds.contains(courseId)) continue;
+
+        final api = RCCourseApi(user);
+        Map<String, dynamic>? status;
+        try {
+          status = await api.getCheckIn(lessonId: lessonId);
+        } catch (_) {}
+        // 拿不到资格就当未知，本轮不动（避免把已签的误加回来）
+        if (status == null) continue;
+
+        final key = '${user.uid}|$lessonId';
+        if (status['signed'] == true || status['needLocationSignIn'] != true) {
+          if (_pendingLocationSigns.remove(key) != null) _bumpPendingRevision();
+          continue;
+        }
+
+        final center = _readCenter(status);
+        if (center == null) continue;
+        alive.add(key);
+
+        final address =
+            (status['address'] ?? status['locationName'] ?? '').toString().trim();
+        final rawSession = status['session'];
+        final session = rawSession is String
+            ? rawSession
+            : (rawSession is Map
+                ? (rawSession['id'] ?? rawSession['session'])?.toString()
+                : null);
+        final radius = _asDouble(status['radiusM']) ?? 0;
+        final courseName = (lesson['courseName'] ??
+                lesson['name'] ??
+                lesson['course_name'] ??
+                courseId)
+            .toString();
+
+        final existed = _pendingLocationSigns[key];
+        _pendingLocationSigns[key] = PendingLocationSign(
+          uid: user.uid,
+          userName: user.name,
+          courseName: courseName,
+          courseId: courseId,
+          lessonId: lessonId,
+          lat: center.lat,
+          lng: center.lng,
+          radiusM: radius,
+          address: address.isEmpty ? '课堂定位点' : address,
+          session: session,
+          detectedAt: existed?.detectedAt ?? DateTime.now(),
+        );
+
+        if (existed == null) {
+          logger.i('手动模式检测到定位签到：${user.name} · $courseName'
+              '（坐标 ${center.lat.toStringAsFixed(6)},${center.lng.toStringAsFixed(6)}）');
+          _showNotification(
+            '待签到：$courseName',
+            '${user.name} 有定位签到，坐标已自动配好，点一下即可',
+            threadId: user.uid,
+          );
+        }
+        _bumpPendingRevision();
+      }
+    }
+
+    // 已签到 / 已结束的从清单移除
+    final stale =
+        _pendingLocationSigns.keys.where((k) => !alive.contains(k)).toList();
+    if (stale.isNotEmpty) {
+      for (final k in stale) {
+        _pendingLocationSigns.remove(k);
+      }
+      _bumpPendingRevision();
+    }
+  }
+
+  /// 手动模式的「一键签到」：用户点击后才真正提交。
+  ///
+  /// 先 checkIn 拿到 lessonToken（同时完成进课堂），再提交已准备好的坐标。
+  /// 成功返回 null，失败返回错误文案。
+  Future<String?> signPendingLocation(PendingLocationSign p) async {
+    final matches = AccountManager.allAccounts.where((u) => u.uid == p.uid);
+    if (matches.isEmpty) return '账号不存在';
+    final user = matches.first;
+
+    final api = RCCourseApi(user);
+    final code = await api.checkIn(p.lessonId);
+    if (code == 50070) return '这节课已变成动态二维码签到，请扫码';
+    if (code != 0) {
+      logger.w('手动定位签到：${p.userName} checkIn 返回 $code，仍尝试定位提交');
+    }
+
+    // 重新取一次资格，拿最新的 session / 中心点；拿不到就用检测时的
+    var center = _GeoPoint(p.lat, p.lng);
+    var radius = p.radiusM;
+    var address = p.address;
+    var session = p.session;
+    try {
+      final st = await api.getCheckIn(lessonId: p.lessonId);
+      if (st != null) {
+        final c = _readCenter(st);
+        if (c != null) center = c;
+        radius = _asDouble(st['radiusM']) ?? radius;
+        final a = (st['address'] ?? st['locationName'] ?? '').toString().trim();
+        if (a.isNotEmpty) address = a;
+        final raw = st['session'];
+        final s = raw is String
+            ? raw
+            : (raw is Map ? (raw['id'] ?? raw['session'])?.toString() : null);
+        if (s != null && s.isNotEmpty) session = s;
+      }
+    } catch (_) {}
+
+    final point = _jitterWithinRadius(center, radius);
+
+    Map<String, dynamic>? resp;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      resp = await api.submitLocationCheckIn(
+        p.lessonId,
+        point.lat,
+        point.lng,
+        address,
+        session: session,
+      );
+      if (resp != null && resp['code'] == 0) break;
+      if (attempt < 2) {
+        await Future.delayed(const Duration(seconds: 3));
+      }
+    }
+
+    if (resp != null && resp['code'] == 0) {
+      _pendingLocationSigns.remove(p.key);
+      _bumpPendingRevision();
+      logger.i('手动定位签到成功：${p.userName} · ${p.courseName}');
+      _showNotification('雨课堂签到成功', '${p.userName} 已签到 ${p.courseName}（位置）',
+          threadId: p.uid);
+      _recordSignHistory(
+        account: p.userName,
+        platform: '雨课堂',
+        course: p.courseName,
+        signType: '位置签到',
+        result: '成功',
+      );
+      return null;
+    }
+
+    logger.w('手动定位签到失败：${p.userName} · ${p.courseName} $resp');
+    _recordSignHistory(
+      account: p.userName,
+      platform: '雨课堂',
+      course: p.courseName,
+      signType: '位置签到',
+      result: '失败',
+    );
+    return resp == null ? '网络请求失败' : '签到失败（${resp['code']}）';
+  }
+
+  /// 数值兼容：服务端可能给 int / double / 字符串
+  static double? _asDouble(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toDouble();
+    return double.tryParse(v.toString());
+  }
+
+  /// 读取课堂中心坐标；0,0 与越界值一律视为无效
+  static _GeoPoint? _readCenter(Map<String, dynamic> s) {
+    final lat = _asDouble(s['centerLat'] ?? s['center_lat']);
+    final lng = _asDouble(s['centerLng'] ?? s['center_lng']);
+    if (lat == null || lng == null) return null;
+    if (lat.abs() < 1e-6 && lng.abs() < 1e-6) return null;
+    if (lat.abs() > 90 || lng.abs() > 180) return null;
+    return _GeoPoint(lat, lng);
+  }
+
+  static final math.Random _rand = math.Random();
+
+  /// 在以 [p] 为圆心、半径 [radiusM] 的圆内随机取一点（最远取半径的 20%，上限 30 米）
+  static _GeoPoint _jitterWithinRadius(_GeoPoint p, double radiusM) {
+    final maxOffset = math.min(radiusM > 0 ? radiusM * 0.2 : 5.0, 30.0);
+    if (maxOffset <= 0.5) return p;
+
+    final theta = _rand.nextDouble() * 2 * math.pi;
+    final dist = math.sqrt(_rand.nextDouble()) * maxOffset;
+    final dLat = dist * math.cos(theta) / 111320.0;
+    final cosLat = math.cos(p.lat * math.pi / 180).abs();
+    final dLng =
+        cosLat < 1e-6 ? 0.0 : dist * math.sin(theta) / (111320.0 * cosLat);
+    return _GeoPoint(p.lat + dLat, p.lng + dLng);
   }
 
   // ============ 学习通 ============
 
   /// 学习通：轮询活动列表，对托管/定时账号自动签到
   Future<void> _pollChaoxing({required bool scheduledOnly}) async {
-    if (!AccountManager.hasActiveSession()) return;
-
-    final accounts = _accountsForPoll(scheduledOnly: scheduledOnly);
+    final accounts = _accountsForPoll(scheduledOnly: scheduledOnly)
+        .where((u) => !u.isRainClassroom)
+        .toList();
     if (accounts.isEmpty) return;
 
     // 按账号遍历：每个托管账号各自拉取课程与活动，避免只签当前会话账号
@@ -983,12 +1553,46 @@ class AutoSignService {
         return '签到码签到需要手动输入';
 
       case SignType.location:
-        if (address == null || lat == null || lng == null) {
+        var addr = address;
+        var la = lat;
+        var ln = lng;
+
+        // 没有缓存坐标时：活动详情里有「指定签到地点」文本，地理编码成坐标。
+        // 这样托管/定时账号也不用每门课手动配位置。
+        if (addr == null || la == null || ln == null) {
+          try {
+            final info =
+                await ActiveApi.getActiveInfoWeb(active.id, userId: user.uid);
+            final place = info?['locationText']?.toString().trim() ?? '';
+            if (place.isNotEmpty) {
+              final coord = await geocodePlace(place);
+              if (coord != null) {
+                addr = place;
+                la = coord.latitude;
+                ln = coord.longitude;
+                await CourseSetting.updateLocation(
+                  courseId,
+                  CourseLocation(
+                    address: place,
+                    latitude: la.toString(),
+                    longitude: ln.toString(),
+                  ),
+                );
+                logger.i('学习通定位签到：$place 已解析为 '
+                    '${la.toStringAsFixed(6)},${ln.toStringAsFixed(6)}');
+              }
+            }
+          } catch (e) {
+            logger.w('学习通定位签到：解析地点失败 $e');
+          }
+        }
+
+        if (addr == null || la == null || ln == null) {
           logger.w('位置签到缺少位置配置: ${active.name}');
           return '位置签到需要先配置位置';
         }
         return await api.locationSign(
-          courseId, active.id, address, lat, lng);
+          courseId, active.id, addr, la, ln);
 
       default:
         return '未知签到类型';
@@ -1091,4 +1695,23 @@ String _signTypeLabel(SignType type) {
     case SignType.code:
       return '签到码签到';
   }
+}
+
+/// 定位签到处理结果
+enum _LocResult {
+  /// 这节课不要求定位签到（普通签到成功即可，失败时下一轮照常重试）
+  notNeeded,
+
+  /// 已处理完（已签 / 提交成功 / 需手动），可以标记为终态
+  done,
+
+  /// 提交失败，下一轮轮询再试
+  retry,
+}
+
+/// 经纬度点
+class _GeoPoint {
+  final double lat;
+  final double lng;
+  const _GeoPoint(this.lat, this.lng);
 }

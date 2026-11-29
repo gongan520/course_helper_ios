@@ -692,7 +692,7 @@ class _PresentationPageState extends State<PresentationPage> {
       allAccounts,
       (user) async {
         final api = RCCourseApi(user);
-        return await api.getCheckIn();
+        return await api.getCheckIn(lessonId: lessonId);
       },
     );
 
@@ -711,20 +711,33 @@ class _PresentationPageState extends State<PresentationPage> {
         continue;
       }
 
-      // 使用返回的位置信息自动签到
+      // 使用服务端下发的课堂中心坐标自动签到
       final session = result['session'];
-      final sessionMap = session is Map<String, dynamic> ? session : null;
-      final lat = (sessionMap?['centerLat'] as num?)?.toDouble()
-          ?? (result['lat'] as num?)?.toDouble()
-          ?? (data['centerLat'] as num?)?.toDouble();
-      final lng = (sessionMap?['centerLng'] as num?)?.toDouble()
-          ?? (result['lng'] as num?)?.toDouble()
-          ?? (data['centerLng'] as num?)?.toDouble();
+      final sessionMap = session is Map ? session : null;
+
+      double? asCoord(dynamic v) =>
+          v is num ? v.toDouble() : double.tryParse('$v');
+
+      final lat = asCoord(result['centerLat']) ??
+          asCoord(sessionMap?['centerLat']) ??
+          asCoord(result['lat']) ??
+          asCoord(data['centerLat']);
+      final lng = asCoord(result['centerLng']) ??
+          asCoord(sessionMap?['centerLng']) ??
+          asCoord(result['lng']) ??
+          asCoord(data['centerLng']);
       if (lat == null || lng == null) continue;
 
-      final address = (result['address'] as String?) ?? '';
+      final address = (result['address'] ?? result['locationName'] ?? '').toString();
+      // session 可能是字符串 id，也可能是个对象
+      final sessionId = session is String
+          ? session
+          : (sessionMap?['id'] ?? sessionMap?['session'])?.toString();
       final api = RCCourseApi(user);
-      final submitResult = await api.submitLocationCheckIn(lessonId, lat, lng, address);
+      final submitResult = await api.submitLocationCheckIn(
+        lessonId, lat, lng, address,
+        session: sessionId,
+      );
       submitTexts.add('${user.name}\n${const JsonEncoder.withIndent('  ').convert(submitResult)}');
 
       if (submitResult != null && submitResult['code'] == 0) {

@@ -30,7 +30,12 @@ class CookieInterceptor extends Interceptor {
           final cookieStr = cookies.map((c) => '${c.name}=${c.value}').join('; ');
           options.headers['Cookie'] = cookieStr;
 
-          if (PlatformManager().isRainClassroom) {
+          final requestUser = userId == null
+              ? null
+              : AccountManager.getAccountById(userId);
+          final rain = requestUser?.isRainClassroom ??
+              PlatformManager().isRainClassroom;
+          if (rain) {
             final cookieMap = Map.fromEntries(cookies.map((c) => MapEntry(c.name, c.value)));
             options.headers['x-csrftoken'] = cookieMap['csrftoken'];
             options.headers['x-uid'] = userId;
@@ -77,10 +82,15 @@ class CookieInterceptor extends Interceptor {
 }
 
 class CookieManager {
-  static Uri get domainUri {
-    return PlatformManager().isChaoxing ?
-    Uri.parse('https://.chaoxing.com') : Uri.parse(ApiService.serverBaseUrlMap[PlatformManager().currentServer]!);
+  /// 按账号所属平台给出 Cookie 域；拿不到账号时退回全局平台
+  static Uri domainUriFor(User? user) {
+    final rain = user?.isRainClassroom ?? PlatformManager().isRainClassroom;
+    return rain
+        ? Uri.parse(ApiService.serverBaseUrlMap[PlatformManager().currentServer]!)
+        : Uri.parse('https://.chaoxing.com');
   }
+
+  static Uri get domainUri => domainUriFor(AccountManager.currentUser);
   static final Map<String, CookieJar> _userCookieJars = {};
   static final CookieJar _tempCookieJar = CookieJar(); // 临时保存登录的 Cookie
   static CookieJar get tempCookieJar => _tempCookieJar;
@@ -115,41 +125,37 @@ class CookieManager {
     }
   }
 
-  /// 刷新所有账号的Cookie和用户信息
+  /// 刷新所有账号的Cookie和用户信息（按平台分别调用各自的接口）
   static Future<void> _refreshAccounts() async {
     _refreshCounts++;
     final accounts = AccountManager.allAccounts;
-
     if (accounts.isEmpty) return;
 
-    late List<User?> results;
-    if (PlatformManager().isChaoxing) {
-      results = await ApiService.sendForEachUser<User?>(
-        accounts,
-        (user) => CXLoginApi(user).getUserInfo(),
-      );
-    } else {
-      results = await ApiService.sendForEachUser<User?>(
-        accounts,
-        (user) => RCLoginApi(user).getUserInfo(),
-      );
-    }
-
-    // 处理结果
     int successCount = 0;
     int failCount = 0;
-    for (int i = 0; i < accounts.length; i++) {
-      final account = accounts[i];
-      final refreshedUser = results[i];
 
-      if (refreshedUser != null) {
-        await AccountManager.addAccount(refreshedUser);
-        successCount++;
-      } else {
-        account.setStatus(false);
-        failCount++;
+    Future<void> refreshGroup(List<User> group, bool rain) async {
+      if (group.isEmpty) return;
+      final results = await ApiService.sendForEachUser<User?>(
+        group,
+        (user) => rain
+            ? RCLoginApi(user).getUserInfo()
+            : CXLoginApi(user).getUserInfo(),
+      );
+      for (var i = 0; i < group.length; i++) {
+        final user = results[i];
+        if (user != null) {
+          await AccountManager.addAccount(user);
+          successCount++;
+        } else {
+          group[i].setStatus(false);
+          failCount++;
+        }
       }
     }
+
+    await refreshGroup(accounts.where((u) => !u.isRainClassroom).toList(), false);
+    await refreshGroup(accounts.where((u) => u.isRainClassroom).toList(), true);
 
     if (successCount > 0 || failCount > 0) {
       logger.i('账号刷新完成：成功 $successCount 个，失败 $failCount 个');
@@ -163,6 +169,7 @@ class CookieManager {
 
   /// 加载用户的 Cookie
   static Future<void> _loadCookiesForUser(String userId, CookieJar cookieJar) async {
+    final uri = domainUriFor(AccountManager.getAccountById(userId));
     final String? cookiesJson = StorageManager.prefs.getString('cookies_$userId');
     if (cookiesJson == null) return;
 
@@ -179,7 +186,7 @@ class CookieManager {
         
         cookies.add(cookie);
       }
-      await cookieJar.saveFromResponse(domainUri, cookies);
+      await cookieJar.saveFromResponse(uri, cookies);
     } catch (e) {
       logger.e('用户 $userId 的 Cookie 加载失败：$e');
     }
@@ -187,7 +194,8 @@ class CookieManager {
 
   /// 将 CookieJar 保存到存储
   static Future<void> _saveCookiesToStorage(String userId, CookieJar jar) async {
-    final cookies = await jar.loadForRequest(domainUri);
+    final uri = domainUriFor(AccountManager.getAccountById(userId));
+    final cookies = await jar.loadForRequest(uri);
     final List<Map<String, dynamic>> cookiesData = [];
     for (var cookie in cookies) {
       cookiesData.add({

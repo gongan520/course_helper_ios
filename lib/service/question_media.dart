@@ -156,12 +156,9 @@ class QuestionMedia {
     if (url.startsWith('http://') || url.startsWith('https://')) return url;
     if (url.startsWith('//')) return 'https:$url';
 
-    var base = 'https://www.yuketang.cn';
-    try {
-      if (PlatformManager().isRainClassroom) {
-        base = ApiService.serverBaseUrlMap[PlatformManager().currentServer] ?? base;
-      }
-    } catch (_) {}
+    // 题目图片只出现在雨课堂课件里，主机统一取当前雨课堂服务器设置
+    var base = ApiService.serverBaseUrlMap[PlatformManager().currentServer] ??
+        'https://www.yuketang.cn';
 
     if (url.startsWith('/')) return '$base$url';
     return '$base/$url';

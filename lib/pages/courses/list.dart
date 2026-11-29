@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../../platform.dart';
 import '../../api/course.dart';
 import '../../api/api_service.dart';
+import '../../service/auto_sign.dart';
 import '../../session/account.dart';
 import '../../models/course.dart';
 import '../../models/active.dart';
@@ -150,6 +151,24 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
   List<dynamic> _lastOnLessonCourses = [];
   bool _hasInitialOnLessonData = false;
   bool _isVisible = false;
+  final Set<String> _signingKeys = {};
+
+  /// 当前浏览账号所属平台（双平台并行后不再看全局平台）
+  bool get _isRain =>
+      AccountManager.currentUser?.isRainClassroom ??
+      PlatformManager().isRainClassroom;
+
+  /// 扫码时确保当前浏览账号属于目标平台：不是就切到该平台的第一个账号
+  Future<void> _ensurePlatformSession(bool rain) async {
+    await PlatformManager()
+        .setPlatform(rain ? PlatformType.rainClassroom : PlatformType.chaoxing);
+    final current = AccountManager.currentUser;
+    if (current != null && current.isRainClassroom == rain) return;
+    final candidates = AccountManager.accountsOf(rain);
+    if (candidates.isNotEmpty) {
+      await AccountManager.setCurrentSession(candidates.first.uid);
+    }
+  }
 
   void refreshCourses() {
     _loadCourses();
@@ -175,6 +194,9 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _isVisible = true;
     _loadCourses();
+
+    // 手动模式定位签到准备好后，刷新顶部「一键签到」卡片
+    AutoSignService().pendingLocationRevision.addListener(_onPendingChanged);
 
     // 消息未读变化时重绘
     _messageStoreSubscription =
@@ -204,7 +226,7 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
   }
 
   void _startPeriodicRefresh() {
-    if (!_isVisible || PlatformManager().isChaoxing) return;
+    if (!_isVisible || !_isRain) return;
 
     if (_refreshTimer != null && _refreshTimer!.isActive) return;
 
@@ -291,9 +313,9 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
 
     try {
       late List<Course>? coursesData;
-      if (PlatformManager().isChaoxing) {
+      if (!_isRain) {
         coursesData = await CXCourseApi.getCoursesList();
-      } else if (PlatformManager().isRainClassroom) {
+      } else {
         coursesData = await RCCourseApi.getCoursesList(onLessonCourses, targetUid);
       }
 
@@ -344,6 +366,13 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
       return;
     }
   
+    // 雨课堂二维码可能只是裸字符串（19 位 lessonId 或服务端短码），
+    // 直接交给 /api/v3/app/scan 解析，不要求是 URL。
+    if (RegExp(r'^\d{10,}$').hasMatch(result.trim())) {
+      await _multiScan(context, result.trim());
+      return;
+    }
+
     if (result.startsWith('http')) {
       try {
         final uri = Uri.parse(result);
@@ -352,8 +381,8 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
   
         // 判断是否为签到 URL
         if (baseUrl == 'https://mobilelearn.chaoxing.com/widget/sign/e') {
-          if (!PlatformManager().isChaoxing) {
-            await PlatformManager().setPlatform(PlatformType.chaoxing);
+          if (_isRain) {
+            await _ensurePlatformSession(false);
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('自动切换平台为学习通')),
@@ -432,8 +461,8 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
             }
           }
         } else if (baseUrl.contains('.yuketang.cn/api/v3/lesson/check-in/dynamic-qr-code')){
-          if (!PlatformManager().isRainClassroom) {
-            await PlatformManager().setPlatform(PlatformType.rainClassroom);
+          if (!_isRain) {
+            await _ensurePlatformSession(true);
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('自动切换平台为雨课堂')),
@@ -495,6 +524,10 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
   /// 从雨课堂动态二维码链接里尽量解析 lessonId（解析不到返回 null）
   String? _lessonIdFromQrUrl(String url) {
     try {
+      // 雨课堂二维码可能只是裸的 19 位 lessonId（或服务端短码），直接当 lessonId
+      final raw = url.trim();
+      if (RegExp(r'^\d{10,}$').hasMatch(raw)) return raw;
+
       final q = Uri.parse(url).queryParameters;
       for (final key in const ['lessonId', 'lesson_id', 'lessonid']) {
         final v = q[key];
@@ -599,7 +632,12 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
     setState(() {
       _isLoading = false;
     });
-  
+
+    // 扫码成功后清掉这节课的「待扫码」卡片
+    if (lessonId != null && successCount > 0) {
+      AutoSignService().resolveQrPending(lessonId);
+    }
+
     _showMultiScanResult(context, successCount, allAccounts.length, failedAccounts);
   }
 
@@ -642,16 +680,157 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
     return [...unread, ...rest];
   }
 
+  void _onPendingChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// 当前账号待签的定位签到（坐标已由后台自动准备好）
+  List<PendingLocationSign> get _pendingForCurrentUser {
+    final uid = AccountManager.currentUser?.uid;
+    if (uid == null) return const [];
+    return AutoSignService()
+        .pendingLocationSigns
+        .values
+        .where((p) => p.uid == uid)
+        .toList();
+  }
+
+  Widget _buildPendingLocationCard(List<PendingLocationSign> pending) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      color: scheme.primaryContainer,
+      child: Column(
+        children: [
+          for (final p in pending)
+            ListTile(
+              leading: Icon(Icons.my_location, color: scheme.onPrimaryContainer),
+              title: Text(
+                '${p.courseName} · 定位签到',
+                style: TextStyle(
+                  color: scheme.onPrimaryContainer,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              subtitle: Text(
+                '${p.address}\n坐标已自动配好，点右边立即签到',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: scheme.onPrimaryContainer,
+                ),
+              ),
+              isThreeLine: true,
+              trailing: FilledButton(
+                onPressed: _signingKeys.contains(p.key)
+                    ? null
+                    : () => _signPendingLocation(p),
+                child: _signingKeys.contains(p.key)
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('一键签到'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _signPendingLocation(PendingLocationSign p) async {
+    setState(() => _signingKeys.add(p.key));
+    String? err;
+    try {
+      err = await AutoSignService().signPendingLocation(p);
+    } catch (e) {
+      err = '签到异常：$e';
+    }
+    if (!mounted) return;
+    setState(() => _signingKeys.remove(p.key));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(err ?? '签到成功')),
+    );
+  }
+
+  /// 当前账号待扫码的动态二维码签到
+  List<PendingQrSign> get _pendingQrForCurrentUser {
+    final uid = AccountManager.currentUser?.uid;
+    if (uid == null) return const [];
+    return AutoSignService()
+        .pendingQrSigns
+        .values
+        .where((p) => p.uid == uid)
+        .toList();
+  }
+
+  Widget _buildPendingQrCard(List<PendingQrSign> pending) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      color: scheme.tertiaryContainer,
+      child: Column(
+        children: [
+          for (final p in pending)
+            ListTile(
+              leading: Icon(Icons.qr_code_scanner, color: scheme.onTertiaryContainer),
+              title: Text(
+                '${p.courseName} · 动态二维码',
+                style: TextStyle(
+                  color: scheme.onTertiaryContainer,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              subtitle: Text(
+                '已确认还没签上\n动态码只有服务端能签发，扫一下就能补上',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: scheme.onTertiaryContainer,
+                ),
+              ),
+              isThreeLine: true,
+              trailing: FilledButton(
+                onPressed: () => _openScanForPending(p),
+                child: const Text('去扫码'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openScanForPending(PendingQrSign p) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ScanPage(
+          onScanResult: handleScanContent,
+        ),
+      ),
+    );
+    // 扫完回来刷新一次，扫码成功会自动清掉卡片
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final courses = _sortedCourses();
+    final pendingLocations = _pendingForCurrentUser;
+    final pendingQrs = _pendingQrForCurrentUser;
+    final headers = <Widget>[
+      if (pendingLocations.isNotEmpty)
+        _buildPendingLocationCard(pendingLocations),
+      if (pendingQrs.isNotEmpty) _buildPendingQrCard(pendingQrs),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('课程'),
         backgroundColor: Theme.of(context).colorScheme.primary,
         foregroundColor: Colors.white,
         actions: [
-          if (PlatformManager().isChaoxing)
+          if (!_isRain)
             IconButton(
               icon: const Icon(Icons.group),
               tooltip: '群聊',
@@ -683,17 +862,20 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
         onRefresh: _loadCourses,
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
-            : _courses.isEmpty
+            : (_courses.isEmpty && headers.isEmpty)
             ? Center(
                 child: Text(
-                  PlatformManager().isRainClassroom ? '暂无正在上课的课程' : '暂无内容',
+                  _isRain ? '暂无正在上课的课程' : '暂无内容',
                   style: const TextStyle(fontSize: 18, color: Colors.grey),
                 ),
               )
             : ListView.builder(
-                itemCount: courses.length,
+                itemCount: courses.length + headers.length,
                 itemBuilder: (context, index) {
-                  final course = courses[index];
+                  if (index < headers.length) {
+                    return headers[index];
+                  }
+                  final course = courses[index - headers.length];
                   final count = ActivityMessageStore().countOf(course.courseId, course.classId);
 
                   Widget avatar;
@@ -729,7 +911,7 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
                         ActivityMessageStore().clear(course.courseId, course.classId);
                         Navigator.push(
                           context,
-                          PlatformManager().isChaoxing ?
+                          !_isRain ?
                           MaterialPageRoute(
                             builder: (context) => CourseContentPage(
                               courseId: course.courseId,
@@ -844,6 +1026,7 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AutoSignService().pendingLocationRevision.removeListener(_onPendingChanged);
     _accountChangeSubscription?.cancel();
     _messageStoreSubscription?.cancel();
     _refreshTimer?.cancel();

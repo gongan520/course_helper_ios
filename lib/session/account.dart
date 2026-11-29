@@ -26,23 +26,26 @@ class AccountManager {
   static const _rainClassroomSessionKey = 'rainclassroom_current_session';
   static const _chaoxingAccountsKey = 'chaoxing_accounts';
   static const _rainClassroomAccountsKey = 'rainclassroom_accounts';
+  static const _mergedSessionKey = 'current_session_merged';
 
-  static String get _sessionKey => PlatformManager().isChaoxing ?
-    _chaoxingSessionKey : _rainClassroomSessionKey;
-
-  static String get _accountsKey => PlatformManager().isChaoxing ?
-    _chaoxingAccountsKey : _rainClassroomAccountsKey;
+  /// 双平台并行后不再按“当前平台”分库，统一用一个会话键；
+  /// 旧键只用于一次性迁移。
+  static String get _sessionKey => _mergedSessionKey;
 
   static List<User> _accounts = [];
   static String? _currentSessionId;
 
-  /// 获取所有账户
+  /// 获取所有账户（雨课堂 + 学习通，已合并）
   static List<User> get allAccounts => _accounts;
 
   /// 获取当前会话的用户 ID（同步，使用缓存）
   static String? get currentSessionId => _currentSessionId;
 
   static User? get currentUser => _currentSessionId != null ? getAccountById(_currentSessionId!) : null;
+
+  /// 双平台账号列表（按平台过滤）
+  static List<User> accountsOf(bool rainClassroom) =>
+      _accounts.where((u) => u.isRainClassroom == rainClassroom).toList();
 
 
   /// 初始化账户管理器
@@ -51,41 +54,66 @@ class AccountManager {
     _currentSessionId = await getCurrentSession();
   }
 
-  /// 从存储中获取所有账户（异步，从当前平台读取）
+  /// 从存储中读取两个平台的账号并合并
   static Future<List<User>> _getAllAccountsFromStorage() async {
-    final accountsJson = StorageManager.prefs.getString(_accountsKey);
-    if (accountsJson != null) {
-      final List<dynamic> accountsData = json.decode(accountsJson);
-      return accountsData.map((data) => User.fromJson(data)).toList();
+    final result = <User>[];
+    for (final key in const [_chaoxingAccountsKey, _rainClassroomAccountsKey]) {
+      final raw = StorageManager.prefs.getString(key);
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        final list = json.decode(raw) as List;
+        for (final item in list) {
+          final user = User.fromJson(Map<String, dynamic>.from(item as Map));
+          final exists = result.any((u) =>
+              u.uid == user.uid && u.platform == user.platform);
+          if (!exists) result.add(user);
+        }
+      } catch (_) {}
     }
-    return [];
+    return result;
   }
 
-  /// 保存账户列表到存储（保存到当前平台）
+  /// 保存账户列表：按账号自己的平台拆分写回各自分库
   static Future<void> _saveAccounts() async {
-    final accountsJson = json.encode(_accounts.map((u) => u.toJson()).toList());
-    await StorageManager.prefs.setString(_accountsKey, accountsJson);
+    final cx = _accounts.where((u) => !u.isRainClassroom).toList();
+    final rc = _accounts.where((u) => u.isRainClassroom).toList();
+    await StorageManager.prefs.setString(
+        _chaoxingAccountsKey, json.encode(cx.map((u) => u.toJson()).toList()));
+    await StorageManager.prefs.setString(
+        _rainClassroomAccountsKey, json.encode(rc.map((u) => u.toJson()).toList()));
   }
   
   /// 获取当前会话的用户 ID
   static Future<String?> getCurrentSession() async {
-    _currentSessionId = StorageManager.prefs.getString(_sessionKey);
-    return _currentSessionId;
+    var value = StorageManager.prefs.getString(_mergedSessionKey);
+    if (value == null || value.isEmpty) {
+      // 迁移旧版本按平台存的会话
+      value = StorageManager.prefs.getString(_chaoxingSessionKey) ??
+          StorageManager.prefs.getString(_rainClassroomSessionKey);
+      if (value != null && value.isNotEmpty) {
+        await StorageManager.prefs.setString(_mergedSessionKey, value);
+      }
+    }
+    _currentSessionId = value;
+    return value;
   }
 
-  /// 设置当前会话的用户 ID
+  /// 设置当前会话的用户 ID（只影响“浏览哪个账号”，不影响后台托管）
   static Future<void> setCurrentSession(String? userId) async {
     _currentSessionId = userId;
 
     if (userId != null) {
       StorageManager.prefs.setString(_sessionKey, userId);
-      final user = getAccountById(userId)!;
+      final user = getAccountById(userId);
+      if (user == null) {
+        AccountChangeNotifier().notifyAccountChanged();
+        return;
+      }
       _accounts.remove(user);
       _accounts.insert(0, user);
       _saveAccounts();
-      // 当前账号始终在列表开头
 
-      if (getAccountById(userId)!.imAccount != null) {
+      if (user.imAccount != null && user.isChaoxing) {
         if (EasemobIM().isLoggedIn) {
           EasemobIM().logout().then((_) {
             EasemobIM().loginCurrentAccount();
@@ -94,8 +122,7 @@ class AccountManager {
       }
     } else {
       StorageManager.prefs.remove(_sessionKey);
-
-      if (PlatformManager().isChaoxing) {
+      if (EasemobIM().isLoggedIn) {
         EasemobIM().logout();
       }
     }
@@ -113,17 +140,30 @@ class AccountManager {
   }
 
   /// 根据ID获取账户（同步，使用缓存）
+  ///
+  /// 双平台合并后 uid 理论上可能重复：优先返回「当前浏览账号」同平台的，
+  /// 再退回第一个匹配项。
   static User? getAccountById(String userId) {
-    try {
-      return _accounts.firstWhere((acc) => acc.uid == userId);
-    } catch (e) {
-      return null;
+    final matches = _accounts.where((acc) => acc.uid == userId).toList();
+    if (matches.isEmpty) return null;
+    if (matches.length == 1) return matches.first;
+
+    final current = _currentSessionId == null
+        ? null
+        : _accounts.where((u) => u.uid == _currentSessionId).toList();
+    if (current != null && current.isNotEmpty) {
+      final same = matches
+          .where((u) => u.platform == current.first.platform)
+          .toList();
+      if (same.isNotEmpty) return same.first;
     }
+    return matches.first;
   }
 
-  /// 添加账户（如果已存在则更新）
+  /// 添加账户（同平台 uid 相同则更新）
   static Future<void> addAccount(User user) async {
-    final index = _accounts.indexWhere((acc) => acc.uid == user.uid);
+    final index = _accounts.indexWhere(
+        (acc) => acc.uid == user.uid && acc.platform == user.platform);
 
     // 将临时Cookie迁移到该账号
     await CookieManager.saveTempCookies(user.uid);
@@ -159,11 +199,10 @@ class AccountManager {
     }
   }
 
-  /// 切换到对应平台的账号
+  /// 兼容旧调用：平台切换不再换整份账号库，统一返回合并列表
   static Future<void> switchToPlatformAccounts() async {
     _accounts = await _getAllAccountsFromStorage();
     await CookieManager.loadAllCookies();
-    final currentSession = await getCurrentSession();
-    await setCurrentSession(currentSession);
+    _currentSessionId = await getCurrentSession();
   }
 }

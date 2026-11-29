@@ -277,6 +277,27 @@ class ApiService {
     _dio.interceptors.add(DioLoggerInterceptor());
   }
 
+  /// 解析请求所属账号（用于决定平台、baseUrl、请求头）
+  static User? _userFor(String? userId) {
+    if (userId != null && userId.isNotEmpty) {
+      final user = AccountManager.getAccountById(userId);
+      if (user != null) return user;
+    }
+    return AccountManager.currentUser;
+  }
+
+  /// 该请求是否走雨课堂（双平台并行时按账号判断，而不是全局当前平台）
+  static bool _isRainRequest(User? user) =>
+      user?.isRainClassroom ?? PlatformManager().isRainClassroom;
+
+  /// 雨课堂接口用相对路径，这里补全主机；学习通接口本身都是绝对地址
+  static String _absoluteUrl(String url, bool rain) {
+    if (!rain) return url;
+    if (url.startsWith('http')) return url;
+    final host = serverBaseUrlMap[PlatformManager().currentServer]!;
+    return '$host$url';
+  }
+
   /// 发送 HTTP 请求
   static Future<Response?> sendRequest(
       String url,
@@ -292,15 +313,27 @@ class ApiService {
       }
       ) async {
     try {
+      final requestUser = _userFor(userId);
+      final rain = _isRainRequest(requestUser);
+      final finalUrl = _absoluteUrl(url, rain);
+
+      final baseHeaders = rain
+          ? HeadersManager.rainClassroomHeaders
+          : HeadersManager.chaoxingHeaders;
+      final mergedHeaders = <String, String>{
+        ...baseHeaders,
+        ...?headers,
+      };
+
       final options = Options(
         method: method,
-        headers: headers,
+        headers: mergedHeaders,
         responseType: responseType,
         receiveTimeout: Duration(seconds: receiveTimeoutSeconds ?? 10),
         extra: {'userId': userId ?? AccountManager.currentSessionId}
       );
 
-      var response = await _dio.request(url, queryParameters: params, data: body, options: options);
+      var response = await _dio.request(finalUrl, queryParameters: params, data: body, options: options);
 
       if (allowRedirects) {
         int redirectCount = 0;

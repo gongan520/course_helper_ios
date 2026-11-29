@@ -12,6 +12,7 @@ import '../../../models/active.dart';
 import '../../../models/course.dart';
 import '../../../session/account.dart';
 import '../../../utils/logger.dart';
+import '../../../utils/geocode.dart';
 import '../../widget/accounts_selector.dart';
 import '../../widget/baidu_map.dart';
 import '../../widget/captcha.dart';
@@ -328,6 +329,9 @@ class SignInPageState extends State<SignInPage> {
             break;
           case _:
         }
+
+        // 定位签到：没缓存坐标就按「指定签到地点」自动解析，用户不用在地图上点
+        await _autoFillLocationFromPlace();
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -363,6 +367,60 @@ class SignInPageState extends State<SignInPage> {
     } catch (e, stackTrace) {
       logger.e('签到信息解析失败：$e \n$stackTrace');
     }
+  }
+
+  /// 定位签到自动备好坐标：优先课程缓存，其次把「指定签到地点」地理编码。
+  ///
+  /// 手动模式下用户只要点「签到」，不用自己去地图上找位置。
+  Future<void> _autoFillLocationFromPlace() async {
+    if (widget.active.signType != SignType.location) return;
+    if (_signParams.address != null) return;
+
+    final place = _designatedPlace?.trim();
+    if (place == null || place.isEmpty) return;
+
+    // 1) 课程里已有缓存坐标，直接用
+    if (_signParams.courseId.isNotEmpty) {
+      final settings = await CourseSetting.getSettings(_signParams.courseId);
+      final loc = settings?.location;
+      if (loc != null) {
+        final lat = double.tryParse(loc.latitude);
+        final lng = double.tryParse(loc.longitude);
+        if (lat != null && lng != null) {
+          _signParams.latitude = lat;
+          _signParams.longitude = lng;
+          _signParams.address = loc.address.isEmpty ? place : loc.address;
+          if (mounted) setState(() {});
+          return;
+        }
+      }
+    }
+
+    // 2) 按地点名解析坐标
+    final coord = await geocodePlace(place);
+    if (coord == null) {
+      logger.w('定位签到：地点「$place」解析坐标失败，回退手动选点');
+      return;
+    }
+
+    _signParams.latitude = coord.latitude;
+    _signParams.longitude = coord.longitude;
+    _signParams.address = place;
+
+    if (_signParams.courseId.isNotEmpty) {
+      await CourseSetting.updateLocation(
+        _signParams.courseId,
+        CourseLocation(
+          address: place,
+          latitude: coord.latitude.toString(),
+          longitude: coord.longitude.toString(),
+        ),
+      );
+    }
+
+    logger.i('定位签到：$place → '
+        '${coord.latitude.toStringAsFixed(6)},${coord.longitude.toStringAsFixed(6)}');
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadActivityData() async {

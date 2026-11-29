@@ -7,8 +7,10 @@ import 'package:flutter_baidu_mapapi_base/flutter_baidu_mapapi_base.dart';
 import 'package:flutter_bmflocation/flutter_bmflocation.dart';
 
 import './pages/accounts.dart';
+import './pages/auto_sign_settings.dart';
 import './pages/courses/list.dart';
 import './pages/login.dart';
+import './pages/sign_center.dart';
 import './api/api_service.dart';
 import './session/cookie.dart';
 import './session/account.dart';
@@ -187,6 +189,13 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> {
   int _selectedIndex = 0;
 
+  late final List<Widget> _pages = <Widget>[
+    CoursesPage(key: coursesPageKey),
+    const SignCenterPage(),
+    const AccountsPage(),
+    const AutoSignSettingsPage(),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -201,10 +210,7 @@ class _MainPageState extends State<MainPage> {
     return Scaffold(
       body: IndexedStack(
         index: _selectedIndex,
-        children: [
-          CoursesPage(key: coursesPageKey),
-          const AccountsPage(),
-        ]
+        children: _pages,
       ),
       bottomNavigationBar: BottomNavigationBar(
         items: const <BottomNavigationBarItem>[
@@ -213,8 +219,16 @@ class _MainPageState extends State<MainPage> {
             label: '课程',
           ),
           BottomNavigationBarItem(
+            icon: Icon(Icons.fact_check_outlined),
+            label: '签到',
+          ),
+          BottomNavigationBarItem(
             icon: Icon(Icons.account_circle),
             label: '账号',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.settings_outlined),
+            label: '设置',
           ),
         ],
         currentIndex: _selectedIndex,
@@ -222,7 +236,8 @@ class _MainPageState extends State<MainPage> {
           setState(() {
             _selectedIndex = index;
           });
-          (coursesPageKey.currentState as dynamic)?.onVisibilityChanged(index == 0);
+          (coursesPageKey.currentState as dynamic)
+              ?.onVisibilityChanged(index == 0);
         },
       ),
     );

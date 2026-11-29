@@ -243,10 +243,26 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     qrState.dispose();
   }
 
-  Widget _buildTitle(String name, bool isCurrentAccount) {
+  Widget _buildTitle(User user, bool isCurrentAccount) {
+    final rain = user.isRainClassroom;
     return Row(
       children: [
-        Text(name),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          margin: const EdgeInsets.only(right: 6),
+          decoration: BoxDecoration(
+            color: rain ? const Color(0xFF0C447C) : const Color(0xFF085041),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            rain ? '雨课堂' : '学习通',
+            style: TextStyle(
+              fontSize: 10,
+              color: rain ? const Color(0xFFB5D4F4) : const Color(0xFF9FE1CB),
+            ),
+          ),
+        ),
+        Flexible(child: Text(user.name, overflow: TextOverflow.ellipsis)),
         if (isCurrentAccount)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -266,7 +282,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       leading: AvatarWidget(key: ValueKey(user.avatar), imageUrl: user.avatar),
-      title: _buildTitle(user.name, isCurrentAccount),
+      title: _buildTitle(user, isCurrentAccount),
       subtitle: Text('ID: ${user.uid}\n手机号: ${user.phone}'),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -280,7 +296,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
                 size: 30
               )
             ),
-          if (isCurrentAccount && PlatformManager().isChaoxing)
+          if (isCurrentAccount && user.isChaoxing)
             IconButton(
               icon: Icon(
                 EasemobIM().isLoggedIn ?
@@ -428,6 +444,42 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
   }
 
   @override
+  /// 按平台分组：学习通在前，雨课堂在后
+  List<Widget> _buildAccountGroups() {
+    final groups = <Widget>[];
+    final cx = _accounts.where((u) => u.isChaoxing).toList();
+    final rc = _accounts.where((u) => u.isRainClassroom).toList();
+
+    void addGroup(String label, List<User> users) {
+      if (users.isEmpty) return;
+      groups.add(Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+        child: Text(
+          '$label · ${users.length}',
+          style: TextStyle(
+            fontSize: 12,
+            color: Theme.of(context).colorScheme.outline,
+          ),
+        ),
+      ));
+      for (final user in users) {
+        final isSelected = _selectedAccounts.contains(user.uid);
+        final isCurrent = user.uid == _currentAccountId;
+        groups.add(Card(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          color: isCurrent
+              ? Theme.of(context).colorScheme.primaryContainer
+              : null,
+          child: _buildListItemContent(context, user, isSelected, isCurrent),
+        ));
+      }
+    }
+
+    addGroup('学习通', cx);
+    addGroup('雨课堂', rc);
+    return groups;
+  }
+
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
@@ -591,18 +643,8 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
           ],
         ),
       )
-          : ListView.builder(
-        itemCount: _accounts.length,
-        itemBuilder: (context, index) {
-          final user = _accounts[index];
-          final isSelected = _selectedAccounts.contains(user.uid);
-          final isCurrent = user.uid == _currentAccountId;
-          return Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: isCurrent ? Theme.of(context).colorScheme.primaryContainer : null,
-            child: _buildListItemContent(context, user, isSelected, isCurrent),
-          );
-        },
+          : ListView(
+        children: _buildAccountGroups(),
       ),
       floatingActionButton: SpeedDial(
         icon: Icons.add,

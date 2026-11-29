@@ -250,10 +250,15 @@ class RCCourseApi extends Api {
     return contentList;
   }
 
-  Future<int?> checkIn(String lessonId) async {
+  /// 签到（进入课堂 + 获取 lessonToken）
+  ///
+  /// [source] 标明入口：21 通用 / 42 扫码 / 44 手输 / 46 通用 / 54 定位。
+  /// 默认保持 21 不变；50070 补救时会依次换 42、46 重试，
+  /// 部分服务端只认“扫码入口”的来源标识。
+  Future<int?> checkIn(String lessonId, {int source = 21}) async {
     final url = '/api/v3/lesson/checkin';
     final jsonData = {
-      'source': 21,
+      'source': source,
       'lessonId': lessonId,
       // joinIfNotIn 设为 false：不再把账号强行拉进「不在这节课」的教室。
       // 之前的 true 是串课污染的源头 —— 账号 A 一旦被误触发签到 B 的课，
@@ -293,27 +298,147 @@ class RCCourseApi extends Api {
     }
   }
 
-  /// 获取签到状态
-  Future<Map<String, dynamic>?> getCheckIn() async {
-    final url = '/api/v3/lesson/location-checkin/eligibility';
-    final headers = {'authorization': 'Bearer $bearerToken'};
+  /// 从课堂相关接口里找「当前动态二维码」的内容。
+  ///
+  /// 50070 的码由服务端签发，客户端算不出；但如果服务端把码下发给学生端
+  /// （签到详情 / 课堂信息 / 签到列表里的某个 url、code 字段），这里就能捞到，
+  /// 再交给 `/api/v3/app/scan` 完成自动签到。
+  ///
+  /// 全部接口都没有码时返回 null，调用方回退到「去扫码」卡片。
+  Future<String?> fetchDynamicQrPayload(String lessonId) async {
+    final paths = <String>[
+      '/api/v3/lesson/checkin/detail?lessonId=$lessonId',
+      '/api/v3/lesson/basic-info?lessonId=$lessonId',
+      '/api/v3/lesson/checkin-list?lessonId=$lessonId',
+    ];
+    for (final path in paths) {
+      try {
+        final response = await ApiService.sendRequest(
+          path,
+          headers: _authHeaders,
+          userId: user?.uid,
+        );
+        final payload = _findQrPayload(response?.data);
+        if (payload != null && payload.isNotEmpty) {
+          logger.i('动态二维码：从 $path 拿到候选内容');
+          return payload;
+        }
+      } catch (e) {
+        logger.w('动态二维码：查询 $path 失败 $e');
+      }
+    }
+    return null;
+  }
+
+  Map<String, String>? get _authHeaders {
+    final token = bearerToken;
+    if (token == null || token.isEmpty) return null;
+    return {'authorization': 'Bearer $token'};
+  }
+
+  /// 在任意 JSON 里递归找疑似二维码内容（URL 或短码）。
+  static String? _findQrPayload(dynamic data, [int depth = 0]) {
+    if (depth > 6 || data == null) return null;
+
+    if (data is List) {
+      for (final item in data) {
+        final hit = _findQrPayload(item, depth + 1);
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+
+    if (data is Map) {
+      for (final entry in data.entries) {
+        final key = entry.key.toString().toLowerCase();
+        final value = entry.value;
+
+        if (value is String && value.isNotEmpty) {
+          final isUrl = value.startsWith('http');
+          final isShortCode =
+              RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(value);
+          final keyHit = key.contains('qr') ||
+              key.contains('dynamic') ||
+              ((key.contains('url') || key.contains('code')) &&
+                  (isUrl || isShortCode));
+          if (keyHit && (isUrl || isShortCode)) {
+            return value;
+          }
+        }
+
+        final hit = _findQrPayload(value, depth + 1);
+        if (hit != null) return hit;
+      }
+    }
+    return null;
+  }
+
+  /// 获取签到状态 / 定位签到资格
+  ///
+  /// [lessonId] 必须传：服务端按这节课返回定位签到要求，并下发课堂中心坐标
+  /// `centerLat / centerLng / radiusM`（老师设定的定位点与允许半径）。
+  /// 不传 lessonId 时只能拿到账号级的粗粒度状态，定位签到多半判断不出来。
+  ///
+  /// 返回字段（兼容两种外层结构，统一拍平成一层）：
+  /// - needLocationSignIn / signed / canSign / reason
+  /// - centerLat / centerLng / radiusM（课堂中心，不是老师实时位置）
+  /// - address / locationName / session / startMs / endMs / isLate / wouldBeLate
+  Future<Map<String, dynamic>?> getCheckIn({String? lessonId}) async {
+    var url = '/api/v3/lesson/location-checkin/eligibility';
+    if (lessonId != null && lessonId.isNotEmpty) {
+      url = '$url?lessonId=$lessonId';
+    }
+    final token = bearerToken;
+    // 手动模式不会调 checkIn，也就没有 lessonToken；此时退化为纯 Cookie 鉴权，
+    // 能拿到资格就说明该课堂要求定位签到，拿不到调用方会当成未知处理。
+    final headers = token == null || token.isEmpty
+        ? null
+        : {'authorization': 'Bearer $token'};
     final response = await ApiService.sendRequest(url, headers: headers, userId: user?.uid);
     if (response == null) return null;
 
-    // {'needLocationSignIn': False, 'signed': True, 'mode': 'signed', 'checkInTime': 1789133627322, 'address': ''}
-    return response.data;
+    final body = response.data;
+    if (body is! Map) return null;
+
+    // 服务端可能返回 {code, data:{...}}，也可能直接平铺。
+    final flat = <String, dynamic>{};
+    final inner = body['data'];
+    if (inner is Map) {
+      flat.addAll(inner.cast<String, dynamic>());
+    } else {
+      flat.addAll(body.cast<String, dynamic>());
+    }
+    // 保留外层 code/msg，方便调用方判错，但不覆盖内层同名字段
+    for (final k in const ['code', 'msg']) {
+      if (body[k] != null && !flat.containsKey(k)) flat[k] = body[k];
+    }
+    return flat;
   }
 
-  Future<Map<String, dynamic>?> submitLocationCheckIn(String lessonId, double latitude, double longitude, String address) async {
+  /// 提交定位签到
+  ///
+  /// [session] 是资格接口下发的本次签到会话标识，带上更稳（服务端用它校验
+  /// 这一次签到窗口），老版本没有该字段时可以不传。
+  Future<Map<String, dynamic>?> submitLocationCheckIn(
+    String lessonId,
+    double latitude,
+    double longitude,
+    String address, {
+    String? session,
+  }) async {
     final url = '/api/v3/lesson/location-checkin/submit';
     final headers = {'authorization': 'Bearer $bearerToken'};
-    final jsonData = {
+    final jsonData = <String, dynamic>{
       "lat": latitude,
       "lng": longitude,
       "lessonId": lessonId,
+      // 54 = 定位入口，与 App 原生定位签到一致
       "source": 54,
       "address": address
     };
+    if (session != null && session.isNotEmpty) {
+      jsonData['session'] = session;
+    }
     final response = await ApiService.sendRequest(url, method: 'POST', headers: headers, body: jsonData, userId: user?.uid);
     if (response == null) return null;
 

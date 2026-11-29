@@ -817,6 +817,18 @@ class _AutoSignSettingsPageState extends State<AutoSignSettingsPage> {
             ),
           ],
           const Divider(height: 1),
+          SwitchListTile(
+            secondary: const Icon(Icons.my_location_outlined),
+            title: const Text('自动定位签到'),
+            subtitle: const Text(
+                '托管/定时自动提交；手动模式只自动配好坐标，由你点一下签到'),
+            value: _config.autoLocationCheckIn,
+            onChanged: (v) {
+              setState(() => _config.autoLocationCheckIn = v);
+              AutoSignService().updateConfig(_config);
+            },
+          ),
+          const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.timer_outlined),
             title: const Text('检测间隔'),
@@ -1079,7 +1091,7 @@ class _AutoSignSettingsPageState extends State<AutoSignSettingsPage> {
               '为每个账号单独选择签到模式：\n'
               '• 托管：检测到签到活动/正在上课时自动签到\n'
               '• 定时：在设定的时间段内像托管一样持续盯课自动签到，可添加多个时间段\n'
-              '• 手动：不自动，保持原样手动签到',
+              '• 手动：不自动提交，但定位签到会自动配好坐标，在课程页点「一键签到」即可',
               style: TextStyle(fontSize: 13, height: 1.6, color: scheme.outline),
             ),
           ),
@@ -1103,7 +1115,8 @@ class _AutoSignSettingsPageState extends State<AutoSignSettingsPage> {
               '• 雨课堂「托管」：轮询检测正在上课的课程，自动签到。\n'
               '• 学习通「托管」：收到签到推送时自动签到。\n'
               '• 二维码、手势、签到码签到因需要动态内容，无法自动完成。\n'
-              '• 位置签到需要先在课程设置中配置好签到位置。\n'
+              '• 雨课堂定位签到：开启「自动定位签到」后，自动读取老师设定的'
+              '课堂中心坐标提交；关闭或服务端未下发坐标时，才用课程里配置的位置。\n'
               '• 拍照签到需要先在课程设置中配置好图片。',
               style: TextStyle(fontSize: 13, height: 1.6),
             ),

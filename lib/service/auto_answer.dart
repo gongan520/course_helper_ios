@@ -112,14 +112,18 @@ class AutoAnswerEngine {
       await _closeAll('未配置 AI 密钥');
       return;
     }
-    // 学习通走的是另一套推送，这里只处理雨课堂课堂 WebSocket
-    if (!PlatformManager().isRainClassroom) {
-      await _closeAll('当前平台不是雨课堂');
+    // 学习通没有这套课堂 WebSocket，只处理雨课堂账号（双平台并行的另一半走签到轮询）
+    if (!PlatformManager().isRainClassroom &&
+        !AutoSignService()
+            .activeAccountsForAutomation
+            .any((u) => u.isRainClassroom)) {
+      await _closeAll('没有雨课堂账号');
       return;
     }
 
     final accounts = AutoSignService()
         .activeAccountsForAutomation
+        .where((u) => u.isRainClassroom)
         .where((u) => AiAnswerService().isEnabledFor(u.uid))
         .toList();
 
