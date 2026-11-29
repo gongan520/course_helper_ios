@@ -278,12 +278,15 @@ class ApiService {
   }
 
   /// 解析请求所属账号（用于决定平台、baseUrl、请求头）
+  ///
+  /// - `userId == null`：未指定，按当前浏览账号
+  /// - `userId == ''`：登录/匿名请求，按全局平台（PlatformManager），
+  ///   不能回落到当前账号，否则雨课堂登录会被套上学习通的域名和请求头
+  /// - 其他：按账号 id
   static User? _userFor(String? userId) {
-    if (userId != null && userId.isNotEmpty) {
-      final user = AccountManager.getAccountById(userId);
-      if (user != null) return user;
-    }
-    return AccountManager.currentUser;
+    if (userId == null) return AccountManager.currentUser;
+    if (userId.isEmpty) return null;
+    return AccountManager.getAccountById(userId);
   }
 
   /// 该请求是否走雨课堂（双平台并行时按账号判断，而不是全局当前平台）

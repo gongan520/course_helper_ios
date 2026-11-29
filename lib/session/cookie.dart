@@ -195,6 +195,11 @@ class CookieManager {
   /// 将 CookieJar 保存到存储
   static Future<void> _saveCookiesToStorage(String userId, CookieJar jar) async {
     final uri = domainUriFor(AccountManager.getAccountById(userId));
+    await _saveCookiesToStorageWithUri(userId, jar, uri);
+  }
+
+  static Future<void> _saveCookiesToStorageWithUri(
+      String userId, CookieJar jar, Uri uri) async {
     final cookies = await jar.loadForRequest(uri);
     final List<Map<String, dynamic>> cookiesData = [];
     for (var cookie in cookies) {
@@ -217,16 +222,26 @@ class CookieManager {
     await StorageManager.prefs.remove('cookies_$userId');
   }
 
+  /// 登录过程中的临时 Cookie 域。
+  ///
+  /// 必须按**全局平台**（用户当前选的登录平台）判断，不能按当前浏览账号：
+  /// 否则在学习通账号下登录雨课堂时，临时 Cookie 会被存到学习通域，登录直接失效。
+  static Uri get loginDomainUri => PlatformManager().isRainClassroom
+      ? Uri.parse(
+          ApiService.serverBaseUrlMap[PlatformManager().currentServer]!)
+      : Uri.parse('https://.chaoxing.com');
+
   /// 临时Cookie保存到账号
   static Future<void> saveTempCookies(String userId) async {
-    final tempCookies = await _tempCookieJar.loadForRequest(domainUri);
+    final uri = loginDomainUri;
+    final tempCookies = await _tempCookieJar.loadForRequest(uri);
     if (tempCookies.isEmpty) return;
     // 复制一份CookieJar
     final newCookieJar = CookieJar();
-    await newCookieJar.saveFromResponse(domainUri, tempCookies);
+    await newCookieJar.saveFromResponse(uri, tempCookies);
 
     _userCookieJars[userId] = newCookieJar;
-    await _saveCookiesToStorage(userId, newCookieJar);
+    await _saveCookiesToStorageWithUri(userId, newCookieJar, uri);
     await _tempCookieJar.deleteAll();
   }
 }

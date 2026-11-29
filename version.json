@@ -1,6 +1,6 @@
 {
-  "version": "1.6.1",
-  "release_notes": "1. 修复底部导航不显示：4 个 Tab 改用 Material 3 NavigationBar，避免 BottomNavigationBar 在 4 项时进入 shifting 模式导致未选中项隐藏\n2. 课程页空状态补上入口：新增「添加 / 管理账号」和「打开签到中心」两个按钮\n3. 课程页右上角新增账号入口，导航异常时也能进账号页\n4. 双平台同时在线：雨课堂与学习通账号合并显示，请求按账号平台路由，托管两条链路并行\n5. 签到中心：定位签到一键提交、动态二维码去扫码、最近签到记录\n6. 账号页按平台分组并标注平台，当前浏览账号高亮\n7. 雨课堂定位签到按课堂中心坐标自动提交；学习通按签到地点地理编码\n8. 手动模式只预检不提交，坐标自动配好点一下即可\n9. 50070 加固：未签不标记终态、持续复查、三层自动补救\n10. 修复定位资格查询不传 lessonId、定位失败后不再补签",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.1/CourseHelper_1.6.1_unsigned.ipa",
+  "version": "1.6.2",
+  "release_notes": "1. 修复雨课堂账号无法登录：登录请求的平台路由按全局平台判断，不再被当前学习通账号带偏\n2. 修复雨课堂登录后 Cookie 存错域导致登录状态保不住\n3. 选择雨课堂服务器（雨课堂/荷塘/长江/黄河）时自动切换平台到雨课堂\n4. 新增账号后账号页立即刷新，双平台并行不用退出重进\n5. 保留 1.6.1 的导航修复与 1.6.0 的双平台、签到中心、定位签到、50070 加固",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.2/CourseHelper_1.6.2_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

@@ -509,7 +509,11 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
                   icon: Icon(Icons.dns, color: serverColor),
                   tooltip: '切换服务器',
                   onSelected: (RainClassroomServerType server) async {
+                    // 选服务器就意味着要用雨课堂登录：平台必须一起切，
+                    // 否则会继续用学习通的登录接口，雨课堂账号永远登不上。
+                    await PlatformManager().setPlatform(PlatformType.rainClassroom);
                     await PlatformManager().setServer(server);
+                    if (mounted) setState(() {});
                   },
                   itemBuilder: (BuildContext context) => [
                 PopupMenuItem<RainClassroomServerType>(
@@ -523,6 +527,8 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
                             groupValue: PlatformManager().currentServer,
                             onChanged: (RainClassroomServerType? value) async {
                               if (value != null) {
+                                await PlatformManager()
+                                    .setPlatform(PlatformType.rainClassroom);
                                 await PlatformManager().setServer(value);
                                 Navigator.pop(context);
                                 // 延迟执行以确保弹窗关闭后再刷新

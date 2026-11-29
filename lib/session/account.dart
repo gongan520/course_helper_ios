@@ -170,9 +170,6 @@ class AccountManager {
 
     if (index != -1) {
       _accounts[index] = user;
-      if (user.uid == _currentSessionId) {
-        AccountChangeNotifier().notifyAccountChanged();
-      }
     } else {
       _accounts.add(user);
       // 如果没有当前会话，自动设置为当前账户
@@ -184,6 +181,8 @@ class AccountManager {
       }
     }
     _saveAccounts();
+    // 新增/更新后都通知，保证账号页立即刷新（双平台并行时尤其重要）
+    AccountChangeNotifier().notifyAccountChanged();
   }
 
   /// 批量删除账户
