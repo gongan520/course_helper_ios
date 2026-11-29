@@ -286,6 +286,11 @@ class AutoSignService {
   final Set<String> _processedIds = {};
   // 正在处理的 id，防止并发重复
   final Set<String> _inProgressIds = {};
+
+  // 课程归属缓存：uid → 该账号选修的课程 id 集合（手动检测复用，5 分钟过期）
+  final Map<String, Set<String>> _courseCache = {};
+  final Map<String, DateTime> _courseCacheAt = {};
+  static const _courseCacheTtl = Duration(minutes: 5);
   // 待手动签到清单：key 为 'rc|uid|lessonId'
   final Map<String, PendingManualSign> _pendingManualSigns = {};
   Map<String, PendingManualSign> get pendingManualSigns =>
