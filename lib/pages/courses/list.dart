@@ -24,6 +24,7 @@ import '../actives/questionnaire.dart';
 import '../actives/pick.dart';
 import 'content.dart';
 import '../presentation.dart';
+import '../sign_center.dart';
 import '../push/groups.dart';
 import '../../push/easemob.dart';
 import '../../push/notification.dart';
@@ -684,6 +685,13 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  void _openSignCenter() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const SignCenterPage()),
+    );
+  }
+
   /// 当前账号待签的定位签到（坐标已由后台自动准备好）
   List<PendingLocationSign> get _pendingForCurrentUser {
     final uid = AccountManager.currentUser?.uid;
@@ -830,6 +838,11 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
         backgroundColor: Theme.of(context).colorScheme.primary,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.account_circle_outlined),
+            tooltip: '账号',
+            onPressed: () => Navigator.pushNamed(context, '/accounts'),
+          ),
           if (!_isRain)
             IconButton(
               icon: const Icon(Icons.group),
@@ -864,9 +877,27 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
             ? const Center(child: CircularProgressIndicator())
             : (_courses.isEmpty && headers.isEmpty)
             ? Center(
-                child: Text(
-                  _isRain ? '暂无正在上课的课程' : '暂无内容',
-                  style: const TextStyle(fontSize: 18, color: Colors.grey),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _isRain ? '暂无正在上课的课程' : '暂无内容',
+                      style: const TextStyle(fontSize: 18, color: Colors.grey),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: () => Navigator.pushNamed(
+                          context, '/accounts'),
+                      icon: const Icon(Icons.person_add_alt_1, size: 18),
+                      label: const Text('添加 / 管理账号'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _openSignCenter,
+                      icon: const Icon(Icons.fact_check_outlined, size: 18),
+                      label: const Text('打开签到中心'),
+                    ),
+                  ],
                 ),
               )
             : ListView.builder(

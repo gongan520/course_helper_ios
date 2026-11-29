@@ -1,6 +1,6 @@
 {
-  "version": "1.6.0",
-  "release_notes": "1. 双平台同时在线：雨课堂与学习通的账号合并显示，请求按账号所属平台自动路由，托管两条链路并行\n2. 底部导航改为 课程 / 签到 / 账号 / 设置 四页\n3. 新增「签到中心」：定位签到、动态二维码待办集中处理，附最近签到记录\n4. 账号页按平台分组，每个账号带平台标识，当前浏览账号单独标记\n5. 雨课堂定位签到全自动：按课堂中心坐标提交，无需手动配置、无需伪造系统定位\n6. 手动模式只检测不提交，坐标自动配好，点一下即可签到\n7. 学习通定位签到按「指定签到地点」自动地理编码成坐标\n8. 动态二维码（50070）加固：确认未签不再标记终态，持续复查；支持自动补救与一键去扫码\n9. 修复定位资格查询不传 lessonId、定位失败后不再补签的问题",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.0/CourseHelper_1.6.0_unsigned.ipa",
+  "version": "1.6.1",
+  "release_notes": "1. 修复底部导航不显示：4 个 Tab 改用 Material 3 NavigationBar，避免 BottomNavigationBar 在 4 项时进入 shifting 模式导致未选中项隐藏\n2. 课程页空状态补上入口：新增「添加 / 管理账号」和「打开签到中心」两个按钮\n3. 课程页右上角新增账号入口，导航异常时也能进账号页\n4. 双平台同时在线：雨课堂与学习通账号合并显示，请求按账号平台路由，托管两条链路并行\n5. 签到中心：定位签到一键提交、动态二维码去扫码、最近签到记录\n6. 账号页按平台分组并标注平台，当前浏览账号高亮\n7. 雨课堂定位签到按课堂中心坐标自动提交；学习通按签到地点地理编码\n8. 手动模式只预检不提交，坐标自动配好点一下即可\n9. 50070 加固：未签不标记终态、持续复查、三层自动补救\n10. 修复定位资格查询不传 lessonId、定位失败后不再补签",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.1/CourseHelper_1.6.1_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
