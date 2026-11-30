@@ -6,6 +6,7 @@ import 'dart:async';
 import '../api/login.dart';
 import '../models/user.dart';
 import '../session/account.dart';
+import '../session/credential.dart';
 import '../utils/encrypt.dart';
 import '../platform.dart';
 import '../utils/logger.dart';
@@ -29,6 +30,8 @@ Future<bool> handleLoginSuccess(BuildContext context) async {
     }
 
     await AccountManager.addAccount(user);
+    // 登录完成后切到该账号：凭据、后续请求都以它为准
+    await AccountManager.setCurrentSession(user.uid);
 
     if (context.mounted) {
       // 收起键盘，避免登录后返回账号页键盘仍弹出
@@ -51,8 +54,15 @@ Future<bool> handleLoginSuccess(BuildContext context) async {
 
 class LoginPage extends StatefulWidget {
   final String initialLoginType;
+  final String? prefillUsername;
+  final String? prefillPassword;
 
-  const LoginPage({super.key, this.initialLoginType = 'password'});
+  const LoginPage({
+    super.key,
+    this.initialLoginType = 'password',
+    this.prefillUsername,
+    this.prefillPassword,
+  });
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -219,6 +229,12 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.prefillUsername != null) {
+      _usernameController.text = widget.prefillUsername!;
+    }
+    if (widget.prefillPassword != null) {
+      _passwordController.text = widget.prefillPassword!;
+    }
     if (PlatformManager().isRainClassroom) {
       TencentCaptcha.init(Constant.tCaptchaAppId);
     }
@@ -425,6 +441,19 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  /// 登录成功后记住账号/密码，账号过期时可直接重新登录
+  Future<void> _rememberCredential() async {
+    final user = AccountManager.currentUser;
+    if (user == null) return;
+    final isCaptcha = _currentLoginType == '2';
+    await CredentialStore.save(
+      user.requestKey,
+      account: _usernameController.text.trim(),
+      password: isCaptcha ? '' : _passwordController.text,
+      type: isCaptcha ? 'captcha' : 'password',
+    );
+  }
+
   /// 密码/验证码登录
   Future<void> _login() async {
     if (_formKey.currentState!.validate()) {
@@ -448,6 +477,7 @@ class _LoginPageState extends State<LoginPage> {
             }
   
             final success = await handleLoginSuccess(context);
+            if (success) await _rememberCredential();
             if (success && mounted) {
               FocusScope.of(context).unfocus();
               Navigator.pop(context, true);
@@ -504,6 +534,7 @@ class _LoginPageState extends State<LoginPage> {
           if (result != null) {
             if (result['code'] == 0) {
               final success = await handleLoginSuccess(context);
+              if (success) await _rememberCredential();
               if (success && mounted) {
                 FocusScope.of(context).unfocus();
                 Navigator.pop(context, true);

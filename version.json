@@ -1,6 +1,6 @@
 {
-  "version": "1.6.5",
-  "release_notes": "1. 账号内部改用「平台:uid」唯一键：Cookie、账号查找、请求路由都按平台隔离，两个平台 uid 相同也不会串账号\n2. 雨课堂签到、AI 答题、题目图片下载全部带平台键，只使用本账号的登录态\n3. Cookie 存储按平台键分文件，旧版按 uid 存的会自动读取迁移\n4. 扫码、学习通活动页的账号选择器、多账号状态查询都只处理本平台账号\n5. 账号页模式/统计/AI 开关与效果图对齐",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.5/CourseHelper_1.6.5_unsigned.ipa",
+  "version": "1.6.6",
+  "release_notes": "1. 账号过期时卡片上出现「重新登录」按钮，未过期不显示\n2. 登录成功后记住账号和密码（本地 AES 加密存储），重新登录弹窗直接带出账号密码\n3. 上次用验证码/扫码登录的账号，重新登录提供「验证码登录」「扫码登录」两个入口\n4. 重新登录前自动把平台切到该账号所属平台，避免用错接口\n5. 修复切到学习通后雨课堂签到失败：切换平台不再重载账号和会话，请求按账号键判断平台\n6. 课堂页固定使用打开时的账号，不再跟随当前浏览账号变化",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.6/CourseHelper_1.6.6_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

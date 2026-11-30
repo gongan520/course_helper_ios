@@ -64,6 +64,22 @@ class EncryptionUtil {
     return encrypted.base64;
   }
   
+  /// AES CBC解密（与 aesCbcEncrypt 对应）
+  static String aesCbcDecrypt(String cipherText, String key) {
+    final keyObj = encrypt.Key.fromUtf8(key);
+    final iv = encrypt.IV.fromUtf8(key);
+
+    final encrypter = encrypt.Encrypter(
+      encrypt.AES(
+        keyObj,
+        mode: encrypt.AESMode.cbc,
+        padding: 'PKCS7'
+      )
+    );
+
+    return encrypter.decrypt64(cipherText, iv: iv);
+  }
+
   /// AES ECB加密
   static String aesEcbEncrypt(String text, String key) {
     final keyObj = encrypt.Key.fromUtf8(key);

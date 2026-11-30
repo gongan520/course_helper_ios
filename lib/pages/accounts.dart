@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../session/account.dart';
+import '../session/credential.dart';
 import '../models/user.dart';
 import '../platform.dart';
 import '../utils/logger.dart';
@@ -151,10 +152,22 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     }
 
     qrState.startPolling((bool success) async {
-      if (success && await handleLoginSuccess(context) && mounted) {
-        FocusScope.of(context).unfocus();
-        Navigator.pop(context, true);
-        await _loadAccounts();
+      if (success) {
+        final ok = await handleLoginSuccess(context);
+        if (ok) {
+          final u = AccountManager.currentUser;
+          if (u != null) {
+            await CredentialStore.save(u.requestKey,
+                account: u.phone.isEmpty ? u.uid : u.phone, type: 'qr');
+          }
+        }
+        if (ok && mounted) {
+          FocusScope.of(context).unfocus();
+          Navigator.pop(context, true);
+          await _loadAccounts();
+        }
+        qrState.dispose();
+        return;
       }
       qrState.dispose();
     });
@@ -361,6 +374,17 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
                   const SizedBox(width: 10),
                   Text('今日签到 $today',
                       style: TextStyle(fontSize: 11, color: scheme.outline)),
+                  if (!user.status)
+                    TextButton(
+                      onPressed: () => _relogin(user),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(0, 28),
+                      ),
+                      child: const Text('重新登录',
+                          style: TextStyle(fontSize: 11)),
+                    ),
                   const Spacer(),
                   Text('AI',
                       style: TextStyle(fontSize: 11, color: scheme.outline)),
@@ -419,6 +443,97 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       onSelected: (_) => _setMode(user, target),
     );
+  }
+
+  Future<void> _relogin(User user) async {
+    final cred = CredentialStore.load(user.requestKey);
+    final type = cred?.type ?? 'qr';
+    final account = (cred?.account.isNotEmpty ?? false) ? cred!.account : user.phone;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final showPassword = cred?.hasPassword == true;
+          return AlertDialog(
+            title: Text('${user.name} · 重新登录'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('账号：$account'),
+                if (showPassword) ...[
+                  const SizedBox(height: 8),
+                  Text('密码：${cred!.password}'),
+                ] else ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    type == 'captcha' ? '上次使用验证码登录' : '上次使用扫码登录',
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.outline),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              if (showPassword)
+                FilledButton(
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    _openLogin(user, 'password', cred);
+                  },
+                  child: const Text('登录'),
+                ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  _openLogin(user, 'captcha', cred);
+                },
+                child: const Text('验证码登录'),
+              ),
+              TextButton(
+                onPressed: () async {
+                  Navigator.pop(dialogContext);
+                  await _ensureLoginPlatform(user);
+                  await _showQRCodeLoginDialog();
+                  if (mounted) await _loadAccounts();
+                },
+                child: const Text('扫码登录'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// 登录页按全局平台选接口，重新登录前先把平台切到该账号所属平台
+  Future<void> _ensureLoginPlatform(User user) async {
+    final target = user.isRainClassroom
+        ? PlatformType.rainClassroom
+        : PlatformType.chaoxing;
+    if (PlatformManager().currentPlatform != target) {
+      await PlatformManager().setPlatform(target);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _openLogin(
+      User user, String type, LoginCredential? cred) async {
+    await _ensureLoginPlatform(user);
+    if (!mounted) return;
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LoginPage(
+          initialLoginType: type == 'password' ? 'password' : 'captcha',
+          prefillUsername:
+              (cred?.account.isNotEmpty ?? false) ? cred!.account : user.phone,
+          prefillPassword: type == 'password' ? cred?.password : null,
+        ),
+      ),
+    );
+    if (result == true) await _loadAccounts();
   }
 
   Future<void> _setMode(User user, AutoSignMode mode) async {

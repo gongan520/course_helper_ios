@@ -111,8 +111,9 @@ class AccountManager {
     var value = StorageManager.prefs.getString(_mergedSessionKey);
     if (value == null || value.isEmpty) {
       // 迁移旧版本按平台存的会话
-      value = StorageManager.prefs.getString(_chaoxingSessionKey) ??
-          StorageManager.prefs.getString(_rainClassroomSessionKey);
+      final cx = StorageManager.prefs.getString(_chaoxingSessionKey);
+      final rc = StorageManager.prefs.getString(_rainClassroomSessionKey);
+      value = PlatformManager().isChaoxing ? (cx ?? rc) : (rc ?? cx);
       if (value != null && value.isNotEmpty) {
         await StorageManager.prefs.setString(_mergedSessionKey, value);
       }

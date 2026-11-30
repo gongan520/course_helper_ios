@@ -93,7 +93,8 @@ class PlatformManager {
         logger.e('保存平台失败：$e');
       }
       ApiService.onPlatformChange?.call();
-      await AccountManager.switchToPlatformAccounts();
+      // 不再重载账号库：双平台账号常驻内存，切换平台只影响“新增账号时用哪套登录”
+      AccountChangeNotifier().notifyAccountChanged();
     }
   }
   

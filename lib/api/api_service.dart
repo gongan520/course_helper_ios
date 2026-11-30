@@ -290,9 +290,22 @@ class ApiService {
     return AccountManager.getAccountById(userId);
   }
 
+  /// 从「平台:uid」键里直接判断平台，账号对象没取到也不会退回全局平台
+  static bool? _platformFromKey(String? id) {
+    if (id == null) return null;
+    final index = id.indexOf(':');
+    if (index <= 0) return null;
+    final platform = id.substring(0, index);
+    if (platform == 'rainClassroom') return true;
+    if (platform == 'chaoxing') return false;
+    return null;
+  }
+
   /// 该请求是否走雨课堂（双平台并行时按账号判断，而不是全局当前平台）
-  static bool _isRainRequest(User? user) =>
-      user?.isRainClassroom ?? PlatformManager().isRainClassroom;
+  static bool _isRainRequest(User? user, String? rawId) =>
+      user?.isRainClassroom ??
+      _platformFromKey(rawId) ??
+      PlatformManager().isRainClassroom;
 
   /// 雨课堂接口用相对路径，这里补全主机；学习通接口本身都是绝对地址
   static String _absoluteUrl(String url, bool rain) {
@@ -318,7 +331,7 @@ class ApiService {
       ) async {
     try {
       final requestUser = _userFor(userId);
-      final rain = _isRainRequest(requestUser);
+      final rain = _isRainRequest(requestUser, userId);
       final finalUrl = _absoluteUrl(url, rain);
 
       final baseHeaders = rain

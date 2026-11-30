@@ -58,6 +58,8 @@ class PresentationPage extends StatefulWidget {
 
 class _PresentationPageState extends State<PresentationPage> {
   WebSocket? _ws;
+  /// 打开这节课的账号：后续所有请求都用它，不跟随“当前浏览账号”变化
+  User? _pageUser;
   final ScrollController _scrollController = ScrollController();
   final PageController _pageController = PageController();
 
@@ -108,8 +110,9 @@ class _PresentationPageState extends State<PresentationPage> {
   @override
   void initState() {
     super.initState();
+    _pageUser = AccountManager.currentUser;
     // 页面接管这节课：让后台答题引擎让出，避免同一账号建两条课堂连接
-    final uid = AccountManager.currentUser?.uid;
+    final uid = _pageUser?.uid;
     if (uid != null) {
       AutoAnswerEngine().pauseSession(uid, widget.lessonId);
     }
@@ -209,7 +212,7 @@ class _PresentationPageState extends State<PresentationPage> {
   }
 
   Future<void> _checkToken() async {
-    final lessonToken = RCCourseApi().lessonToken;
+    final lessonToken = RCCourseApi(_pageUser).lessonToken;
     if (lessonToken == null) {
       // 只对「本就在这节课里、且非手动模式」的账号签到，
       // 避免把无关账号拉进别人的课堂（跨账号误签的源头）
@@ -336,7 +339,7 @@ class _PresentationPageState extends State<PresentationPage> {
         "op": "hello",
         "userid": AccountManager.currentSessionId,
         "role": "student",
-        "auth": RCCourseApi().lessonToken,
+        "auth": RCCourseApi(_pageUser).lessonToken,
         "lessonid": widget.lessonId
       };
 
@@ -840,7 +843,7 @@ class _PresentationPageState extends State<PresentationPage> {
     });
     
     try {
-      final pptData = await RCCourseApi().getPresentation(presentationId);
+      final pptData = await RCCourseApi(_pageUser).getPresentation(presentationId);
       if (pptData != null) {
         final presentation = Presentation.fromJson(pptData);
         setState(() {
