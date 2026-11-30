@@ -25,7 +25,7 @@ import '../actives/pick.dart';
 import 'content.dart';
 import '../presentation.dart';
 import 'all_courses.dart';
-import '../sign_center.dart';
+import '../../utils/tab_navigator.dart';
 import '../push/groups.dart';
 import '../../push/easemob.dart';
 import '../../push/notification.dart';
@@ -697,10 +697,13 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
   }
 
   void _openSignCenter() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const SignCenterPage()),
-    );
+    // 切到主页面的「签到」页签，不再 push 一个独立的签到中心
+    mainTabNotifier.value = 1;
+  }
+
+  void _openAccounts() {
+    // 切到主页面的「账号」页签，不再 push 一个独立的账号页
+    mainTabNotifier.value = 2;
   }
 
   /// 当前账号待签的定位签到（坐标已由后台自动准备好）
@@ -908,8 +911,7 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
                       ),
                       const SizedBox(height: 16),
                       FilledButton.icon(
-                        onPressed: () =>
-                            Navigator.pushNamed(context, '/accounts'),
+                        onPressed: _openAccounts,
                         icon: const Icon(Icons.person_add_alt_1, size: 18),
                         label: const Text('添加 / 管理账号'),
                       ),

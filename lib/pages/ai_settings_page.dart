@@ -54,7 +54,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final enabled = AiAnswerService().enabledAccounts;
     // AI 答题只作用于雨课堂账号
     final accounts = AccountManager.accountsOf(true);
 
@@ -142,7 +141,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               style: TextStyle(fontSize: 11, color: scheme.outline),
             ),
           ),
-          for (final user in accounts) _buildAccountSwitch(user, enabled),
+          for (final user in accounts) _buildAccountSwitch(user),
           if (accounts.isEmpty)
             Padding(
               padding: const EdgeInsets.all(16),
@@ -154,8 +153,10 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     );
   }
 
-  Widget _buildAccountSwitch(User user, Map<String, bool> enabled) {
+  Widget _buildAccountSwitch(User user) {
     final rain = user.isRainClassroom;
+    // 用 isEnabledFor 兼容旧版纯 uid 键，避免迁移前开关显示丢失
+    final on = AiAnswerService().isEnabledFor(user.requestKey);
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 6),
@@ -164,7 +165,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       child: SwitchListTile(
-        value: enabled[user.requestKey] == true,
+        value: on,
         onChanged: (v) async {
           await AiAnswerService().setEnabledFor(user.requestKey, v);
           if (mounted) setState(() {});

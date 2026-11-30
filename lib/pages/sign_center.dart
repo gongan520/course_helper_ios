@@ -58,6 +58,20 @@ class _SignCenterPageState extends State<SignCenterPage> {
     _loadHistory();
   }
 
+  Future<void> _signNormal(PendingNormalSign p) async {
+    setState(() => _busy.add(p.key));
+    String? err;
+    try {
+      err = await AutoSignService().signPendingNormal(p);
+    } catch (e) {
+      err = '签到异常：$e';
+    }
+    if (!mounted) return;
+    setState(() => _busy.remove(p.key));
+    _toast(err ?? '签到成功');
+    _loadHistory();
+  }
+
   Future<void> _scanFor(PendingQrSign p) async {
     await Navigator.push(
       context,
@@ -94,8 +108,11 @@ class _SignCenterPageState extends State<SignCenterPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final pendingLocations = AutoSignService().pendingLocationSigns.values.toList();
+    final pendingNormals = AutoSignService().pendingNormalSigns.values.toList();
     final pendingQrs = AutoSignService().pendingQrSigns.values.toList();
-    final hasPending = pendingLocations.isNotEmpty || pendingQrs.isNotEmpty;
+    final hasPending = pendingLocations.isNotEmpty ||
+        pendingNormals.isNotEmpty ||
+        pendingQrs.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -124,6 +141,11 @@ class _SignCenterPageState extends State<SignCenterPage> {
                 ),
               ),
             ),
+          if (pendingNormals.isNotEmpty) ...[
+            _sectionTitle('待签到 · 普通签到', scheme),
+            for (final p in pendingNormals) _buildNormalCard(p, scheme),
+            const SizedBox(height: 8),
+          ],
           if (pendingLocations.isNotEmpty) ...[
             _sectionTitle('待签到 · 定位', scheme),
             for (final p in pendingLocations) _buildLocationCard(p, scheme),
@@ -174,6 +196,62 @@ class _SignCenterPageState extends State<SignCenterPage> {
       child: Text(
         text,
         style: TextStyle(fontSize: 12, color: scheme.outline),
+      ),
+    );
+  }
+
+  Widget _buildNormalCard(PendingNormalSign p, ColorScheme scheme) {
+    final busy = _busy.contains(p.key);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _platformBadge(true, scheme),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    p.courseName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${p.userName} · 检测到普通签到，尚未签',
+              style: TextStyle(fontSize: 12, color: scheme.outline),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                onPressed: busy ? null : () => _signNormal(p),
+                child: busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('一键签到'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

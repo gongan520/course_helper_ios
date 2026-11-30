@@ -1,6 +1,6 @@
 {
-  "version": "1.6.12",
-  "release_notes": "1. 定位签到新增资格预检：服务端明确返回无签到资格时（如旁听身份不在老师签到名单），不再盲目提交重试，直接记录原因并通知\n2. 位置签到失败时把服务端返回的拒绝原因写进签到记录，签到中心可直接看到失败原因，不再只显示笼统的「失败」\n3. 手动模式待签清单同样过滤无资格的课堂",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.12/CourseHelper_1.6.12_unsigned.ipa",
+  "version": "1.6.13",
+  "release_notes": "1. 手动模式普通签到补进待签清单：正在上课、未签、有资格的课出现在「待签到 · 普通签到」，点「一键签到」才真正提交；若临时改成动态码会转入扫码清单\n2. 课程空状态的「添加/管理账号」「打开签到中心」按钮改为切换底部导航页签，不再打开重复的独立页面；设置页「签到记录」入口同样改为切页签\n3. 修复设置页「启用的账号」虚高显示（如 4/4 实际只有 2 个）：统一按 requestKey 读写开关，统计按当前账号逐个判定，排除历史残留旧键",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.13/CourseHelper_1.6.13_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

@@ -24,6 +24,7 @@ import './service/auto_sign.dart';
 import './service/auto_answer.dart';
 import './service/background_keepalive.dart';
 import './service/live_activity.dart';
+import './utils/tab_navigator.dart';
 
 const _baiduMapIosAk = 'ctB8LatQK24AeNLvBo2upeKtmTsYthdQ';
 
@@ -199,14 +200,31 @@ class _MainPageState extends State<MainPage> {
   @override
   void initState() {
     super.initState();
+    // 各页面入口（课程空状态按钮、签到记录入口等）通过全局控制器切页签
+    mainTabNotifier.addListener(_onTabChanged);
+    _selectedIndex = mainTabNotifier.value;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       (coursesPageKey.currentState as dynamic)?.onVisibilityChanged(true);
       Update.checkUpdate();
       // 没有账号时直接落到「账号」页，避免停在一个空的课程页无从下手
       if (AccountManager.allAccounts.isEmpty && mounted) {
-        setState(() => _selectedIndex = 2);
+        _selectTab(2);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    mainTabNotifier.removeListener(_onTabChanged);
+    super.dispose();
+  }
+
+  void _onTabChanged() => _selectTab(mainTabNotifier.value);
+
+  void _selectTab(int index) {
+    if (!mounted) return;
+    setState(() => _selectedIndex = index);
+    (coursesPageKey.currentState as dynamic)?.onVisibilityChanged(index == 0);
   }
 
   @override
@@ -221,11 +239,10 @@ class _MainPageState extends State<MainPage> {
         height: 64,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (index) {
-          setState(() {
-            _selectedIndex = index;
-          });
-          (coursesPageKey.currentState as dynamic)
-              ?.onVisibilityChanged(index == 0);
+          // 统一走 notifier，listener 会触发 _selectTab；
+          // 同一页签重复点击时 listener 不触发，这里补一次刷新。
+          mainTabNotifier.value = index;
+          if (_selectedIndex == index) _selectTab(index);
         },
         destinations: const <NavigationDestination>[
           NavigationDestination(

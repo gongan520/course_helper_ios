@@ -8,8 +8,8 @@ import '../service/auto_sign.dart';
 import '../service/live_activity.dart';
 import '../service/sign_history.dart';
 import '../session/account.dart';
+import '../utils/tab_navigator.dart';
 import 'ai_settings_page.dart';
-import 'sign_center.dart';
 
 /// 设置总览：通用 / AI 答题 / 平台 / 数据
 class SettingsPage extends StatefulWidget {
@@ -141,8 +141,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final scheme = Theme.of(context).colorScheme;
     final rainCount = AccountManager.accountsOf(true).length;
     final cxCount = AccountManager.accountsOf(false).length;
-    final aiEnabled = AiAnswerService().enabledAccounts.values
-        .where((v) => v)
+    // 按当前账号列表逐个判定，避免直接数 map 时把历史残留的旧键
+    // （纯 uid / 平台:uid 重复）也算进去导致「4/4」虚高。
+    final aiEnabled = AccountManager.allAccounts
+        .where((u) => AiAnswerService().isEnabledFor(u.requestKey))
         .length;
     final aiModel = AiAnswerService().config.model;
 
@@ -232,12 +234,9 @@ class _SettingsPageState extends State<SettingsPage> {
           ]),
           _group('数据', [
             ListTile(
-              title: const Text('签到记录'),
+              title: const Text('签到记录 / 待签清单'),
               trailing: const Icon(Icons.chevron_right, size: 18),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SignCenterPage()),
-              ),
+              onTap: () => mainTabNotifier.value = 1,
             ),
             ListTile(
               title: const Text('清空签到记录'),

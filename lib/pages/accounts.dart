@@ -315,7 +315,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     final scheme = Theme.of(context).colorScheme;
     final cfg = AutoSignService().config;
     final mode = cfg.modeOf(user.requestKey);
-    final aiOn = AiAnswerService().enabledAccounts[user.uid] == true;
+    final aiOn = AiAnswerService().isEnabledFor(user.requestKey);
     final today = _todayCounts[user.name] ?? 0;
 
     return Card(
@@ -396,7 +396,8 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
                       value: aiOn,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       onChanged: (v) async {
-                        await AiAnswerService().setEnabledFor(user.uid, v);
+                        await AiAnswerService()
+                            .setEnabledFor(user.requestKey, v);
                         if (mounted) setState(() {});
                       },
                     ),
