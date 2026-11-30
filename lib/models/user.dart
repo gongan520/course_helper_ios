@@ -8,6 +8,8 @@ class User {
   Map<String, String>? imAccount;
   Map<String, dynamic>? deviceInfo;
   bool status;
+  /// 雨课堂账号所属服务器（yuketang/pro/changjiang/huanghe），学习通为空
+  String server;
 
   User({
     required this.name,
@@ -18,7 +20,8 @@ class User {
     this.platform = 'chaoxing',
     this.imAccount,
     this.deviceInfo,
-    this.status = true
+    this.status = true,
+    this.server = '',
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
@@ -33,7 +36,8 @@ class User {
         Map<String, String>.from(json['imAccount']) : null,
         deviceInfo: json['deviceInfo'] != null ?
         Map<String, dynamic>.from(json['deviceInfo']) : null,
-        status: json['status'] ?? true
+        status: json['status'] ?? true,
+        server: json['server'] ?? '',
     );
   }
 
@@ -60,7 +64,8 @@ class User {
       'platform': platform,
       'imAccount': imAccount,
       'deviceInfo': deviceInfo,
-      'status': status
+      'status': status,
+      'server': server,
     };
   }
 

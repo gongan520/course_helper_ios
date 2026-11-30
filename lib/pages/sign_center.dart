@@ -64,7 +64,7 @@ class _SignCenterPageState extends State<SignCenterPage> {
       MaterialPageRoute(
         builder: (context) => ScanPage(
           onScanResult: (result) async {
-            final user = AccountManager.getAccountById(p.uid);
+            final user = AccountManager.getAccountByKey(p.requestKey);
             if (user == null) {
               _toast('账号不存在');
               return;

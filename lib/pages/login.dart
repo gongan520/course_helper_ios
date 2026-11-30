@@ -29,9 +29,13 @@ Future<bool> handleLoginSuccess(BuildContext context) async {
       return false;
     }
 
+    // 记下这个账号所在的雨课堂服务器，之后请求按它走，多服务器账号不会串
+    if (user.isRainClassroom) {
+      user.server = PlatformManager().currentServer.name;
+    }
     await AccountManager.addAccount(user);
     // 登录完成后切到该账号：凭据、后续请求都以它为准
-    await AccountManager.setCurrentSession(user.uid);
+    await AccountManager.setCurrentSession(user.uid, platform: user.platform);
 
     if (context.mounted) {
       // 收起键盘，避免登录后返回账号页键盘仍弹出

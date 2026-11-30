@@ -135,6 +135,13 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
             child: Text('按账号开关',
                 style: TextStyle(fontSize: 12, color: scheme.outline)),
           ),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              '开启后会自动进入课堂答题（进入课堂等同签到），只影响该账号',
+              style: TextStyle(fontSize: 11, color: scheme.outline),
+            ),
+          ),
           for (final user in accounts) _buildAccountSwitch(user, enabled),
           if (accounts.isEmpty)
             Padding(
@@ -157,9 +164,9 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       child: SwitchListTile(
-        value: enabled[user.uid] == true,
+        value: enabled[user.requestKey] == true,
         onChanged: (v) async {
-          await AiAnswerService().setEnabledFor(user.uid, v);
+          await AiAnswerService().setEnabledFor(user.requestKey, v);
           if (mounted) setState(() {});
         },
         secondary: Container(

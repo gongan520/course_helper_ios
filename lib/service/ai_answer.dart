@@ -101,13 +101,22 @@ class AiAnswerService {
     }
   }
 
+  /// 旧版本按纯 uid 存，双平台后按「平台:uid」存
+  static String _legacyKey(String key) =>
+      key.contains(':') ? key.substring(key.indexOf(':') + 1) : key;
+
   /// 某个账号是否启用了 AI 答题。
-  bool isEnabledFor(String uid) => enabledAccounts[uid] == true;
+  bool isEnabledFor(String accountKey) =>
+      enabledAccounts[accountKey] ??
+      enabledAccounts[_legacyKey(accountKey)] ??
+      false;
 
   /// 设置某个账号的 AI 答题开关。
-  Future<void> setEnabledFor(String uid, bool enabled) async {
+  Future<void> setEnabledFor(String accountKey, bool enabled) async {
     final map = enabledAccounts;
-    map[uid] = enabled;
+    map[accountKey] = enabled;
+    final legacy = _legacyKey(accountKey);
+    if (legacy != accountKey) map.remove(legacy);
     await StorageManager.prefs.setString(_enabledKey, jsonEncode(map));
   }
 

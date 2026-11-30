@@ -142,8 +142,18 @@ class AutoSignConfig {
   }
 
   /// 获取指定账号的定时配置（不存在则创建并返回，保证可原地修改并持久化）
-  ScheduledAccountConfig scheduledOf(String uid) {
-    return scheduledAccounts.putIfAbsent(uid, () => ScheduledAccountConfig());
+  ScheduledAccountConfig scheduledOf(String key) {
+    final existing = scheduledAccounts[key];
+    if (existing != null) return existing;
+    final legacyKey = _legacyUid(key);
+    final legacy = scheduledAccounts.remove(legacyKey);
+    if (legacy != null) {
+      scheduledAccounts[key] = legacy;
+      return legacy;
+    }
+    final created = ScheduledAccountConfig();
+    scheduledAccounts[key] = created;
+    return created;
   }
 
   /// 设置指定账号的定时配置
@@ -152,8 +162,13 @@ class AutoSignConfig {
   }
 
   /// 获取指定账号的签到模式，默认手动
-  AutoSignMode modeOf(String uid) {
-    final raw = accountModes[uid];
+  /// 旧版本按纯 uid 存，双平台后按「平台:uid」存；
+  /// 读取时兼容旧键，写入时统一用新键并清掉旧键。
+  static String _legacyUid(String key) =>
+      key.contains(':') ? key.substring(key.indexOf(':') + 1) : key;
+
+  AutoSignMode modeOf(String key) {
+    final raw = accountModes[key] ?? accountModes[_legacyUid(key)];
     if (raw == null) return AutoSignMode.manual;
     return AutoSignMode.values.firstWhere(
       (m) => m.name == raw,
@@ -162,8 +177,10 @@ class AutoSignConfig {
   }
 
   /// 设置指定账号的模式
-  void setMode(String uid, AutoSignMode mode) {
-    accountModes[uid] = mode.name;
+  void setMode(String key, AutoSignMode mode) {
+    accountModes[key] = mode.name;
+    final legacy = _legacyUid(key);
+    if (legacy != key) accountModes.remove(legacy);
   }
 
   /// 是否有任何账号开启了自动或定时签到
@@ -194,6 +211,7 @@ class PendingManualSign {
 /// 手动模式下「已自动准备好坐标、等用户点一下」的定位签到。
 class PendingLocationSign {
   final String uid;
+  final String requestKey;
   final String userName;
   final String courseName;
   final String courseId;
@@ -207,6 +225,7 @@ class PendingLocationSign {
 
   PendingLocationSign({
     required this.uid,
+    required this.requestKey,
     required this.userName,
     required this.courseName,
     required this.courseId,
@@ -219,13 +238,14 @@ class PendingLocationSign {
     this.session,
   });
 
-  String get key => '$uid|$lessonId';
+  String get key => '$requestKey|$lessonId';
 }
 
 /// 托管遇到 50070（服务端强制动态二维码校验）且确认未签时，
 /// 放进待扫码清单，让用户一键去扫。
 class PendingQrSign {
   final String uid;
+  final String requestKey;
   final String userName;
   final String courseName;
   final String courseId;
@@ -236,6 +256,7 @@ class PendingQrSign {
 
   PendingQrSign({
     required this.uid,
+    required this.requestKey,
     required this.userName,
     required this.courseName,
     required this.courseId,
@@ -245,7 +266,7 @@ class PendingQrSign {
     this.lastAutoAttemptAt,
   }) : lastNotifiedAt = lastNotifiedAt ?? detectedAt;
 
-  String get key => '$uid|$lessonId';
+  String get key => '$requestKey|$lessonId';
 }
 
 /// 自动签到服务
@@ -420,7 +441,7 @@ class AutoSignService {
     final accounts = AccountManager.allAccounts;
 
     for (final user in accounts) {
-      switch (_config.modeOf(user.uid)) {
+      switch (_config.modeOf(user.requestKey)) {
         case AutoSignMode.auto:
           auto += 1;
           break;
@@ -504,13 +525,13 @@ class AutoSignService {
     final inWindow = <String>{};
 
     for (final user in _accountsFor(AutoSignMode.scheduled)) {
-      final cfg = _config.scheduledAccounts[user.uid];
+      final cfg = _config.scheduledOf(user.requestKey);
       if (cfg == null) continue;
       if (!_matchesRepeat(cfg, weekday)) continue;
       if (cfg.timeRanges.isEmpty) continue;
       for (final range in cfg.timeRanges) {
         if (_inTimeRange(nowStr, range.start, range.end)) {
-          inWindow.add(user.uid);
+          inWindow.add(user.requestKey);
           break;
         }
       }
@@ -573,7 +594,7 @@ class AutoSignService {
     final owner = AccountManager.currentUser;
     if (owner == null || !owner.status) return;
     if (_initialized) {
-      final mode = _config.modeOf(owner.uid);
+      final mode = _config.modeOf(owner.requestKey);
       if (mode == AutoSignMode.manual) return;
       if (mode == AutoSignMode.scheduled &&
           !_scheduledInWindowUids().contains(owner.uid)) {
@@ -609,7 +630,7 @@ class AutoSignService {
 
   /// 是否存在状态正常的手动账号
   bool get _hasManualAccounts => AccountManager.allAccounts.any(
-      (u) => u.status && _config.modeOf(u.uid) == AutoSignMode.manual);
+      (u) => u.status && _config.modeOf(u.requestKey) == AutoSignMode.manual);
 
   /// 当前应参与自动化（自动签到 / 后台自动答题）的账号：
   /// 托管模式 + 定时模式（且已落在设定时间段内）。
@@ -622,7 +643,7 @@ class AutoSignService {
   List<User> _accountsFor(AutoSignMode mode) {
     return AccountManager.allAccounts.where((u) {
       if (!u.status) return false;
-      return _config.modeOf(u.uid) == mode;
+      return _config.modeOf(u.requestKey) == mode;
     }).toList();
   }
 
@@ -635,14 +656,14 @@ class AutoSignService {
 
     return AccountManager.allAccounts.where((u) {
       if (!u.status) return false;
-      final m = _config.modeOf(u.uid);
+      final m = _config.modeOf(u.requestKey);
       if (m == AutoSignMode.auto) {
         // 托管：scheduledOnly 时不处理
         return !scheduledOnly;
       }
       if (m == AutoSignMode.scheduled) {
         // 定时：必须落在时间段内才处理（时间段内持续轮询，等同托管）
-        return inWindow.contains(u.uid);
+        return inWindow.contains(u.requestKey);
       }
       return false;
     }).toList();
@@ -792,7 +813,7 @@ class AutoSignService {
     String courseId,
     String lessonId,
   ) async {
-    final key = '${user.uid}|$lessonId';
+    final key = '${user.requestKey}|$lessonId';
     final pendingKey = 'rc|${user.uid}|$lessonId';
 
     Map<String, dynamic>? status;
@@ -849,6 +870,7 @@ class AutoSignService {
     final existed = _pendingQrSigns[key];
     _pendingQrSigns[key] = PendingQrSign(
       uid: user.uid,
+      requestKey: user.requestKey,
       userName: user.name,
       courseName: courseName,
       courseId: courseId,
@@ -1165,7 +1187,7 @@ class AutoSignService {
         // 拿不到资格就当未知，本轮不动（避免把已签的误加回来）
         if (status == null) continue;
 
-        final key = '${user.uid}|$lessonId';
+        final key = '${user.requestKey}|$lessonId';
         if (status['signed'] == true || status['needLocationSignIn'] != true) {
           if (_pendingLocationSigns.remove(key) != null) _bumpPendingRevision();
           continue;
@@ -1193,6 +1215,7 @@ class AutoSignService {
         final existed = _pendingLocationSigns[key];
         _pendingLocationSigns[key] = PendingLocationSign(
           uid: user.uid,
+          requestKey: user.requestKey,
           userName: user.name,
           courseName: courseName,
           courseId: courseId,
@@ -1234,9 +1257,8 @@ class AutoSignService {
   /// 先 checkIn 拿到 lessonToken（同时完成进课堂），再提交已准备好的坐标。
   /// 成功返回 null，失败返回错误文案。
   Future<String?> signPendingLocation(PendingLocationSign p) async {
-    final matches = AccountManager.allAccounts.where((u) => u.uid == p.uid);
-    if (matches.isEmpty) return '账号不存在';
-    final user = matches.first;
+    final user = AccountManager.getAccountByKey(p.requestKey);
+    if (user == null) return '账号不存在';
 
     final api = RCCourseApi(user);
     final code = await api.checkIn(p.lessonId);

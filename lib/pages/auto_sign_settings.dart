@@ -383,7 +383,7 @@ class _AutoSignSettingsPageState extends State<AutoSignSettingsPage> {
   }
 
   Widget _buildAccountCard(User user) {
-    final mode = _config.modeOf(user.uid);
+    final mode = _config.modeOf(user.requestKey);
     final platformColor = _platformColor(user);
     final scheme = Theme.of(context).colorScheme;
 

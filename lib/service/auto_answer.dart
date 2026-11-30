@@ -90,8 +90,8 @@ class AutoAnswerEngine {
   }
 
   /// 页面打开某节课：后台让出该课堂，由页面自己处理
-  void pauseSession(String uid, String lessonId) {
-    final key = '$uid|$lessonId';
+  void pauseSession(String accountKey, String lessonId) {
+    final key = '$accountKey|$lessonId';
     _paused.add(key);
     final session = _sessions[key];
     if (session != null) {
@@ -100,8 +100,8 @@ class AutoAnswerEngine {
   }
 
   /// 页面关闭该节课：恢复后台跟课
-  void resumeSession(String uid, String lessonId) {
-    _paused.remove('$uid|$lessonId');
+  void resumeSession(String accountKey, String lessonId) {
+    _paused.remove('$accountKey|$lessonId');
   }
 
   // ============ 同步：账号 → 正在上的课 ============
@@ -112,23 +112,14 @@ class AutoAnswerEngine {
       await _closeAll('未配置 AI 密钥');
       return;
     }
-    // 学习通没有这套课堂 WebSocket，只处理雨课堂账号（双平台并行的另一半走签到轮询）
-    if (!PlatformManager().isRainClassroom &&
-        !AutoSignService()
-            .activeAccountsForAutomation
-            .any((u) => u.isRainClassroom)) {
-      await _closeAll('没有雨课堂账号');
-      return;
-    }
-
-    final accounts = AutoSignService()
-        .activeAccountsForAutomation
-        .where((u) => u.isRainClassroom)
-        .where((u) => AiAnswerService().isEnabledFor(u.uid))
+    // 学习通没有这套课堂 WebSocket，只处理雨课堂账号
+    final accounts = AccountManager.accountsOf(true)
+        .where((u) => u.status)
+        .where((u) => AiAnswerService().isEnabledFor(u.requestKey))
         .toList();
 
     if (accounts.isEmpty) {
-      await _closeAll('没有开启 AI 答题的托管/定时账号');
+      await _closeAll('没有开启 AI 答题的雨课堂账号');
       return;
     }
 
@@ -147,7 +138,7 @@ class AutoAnswerEngine {
         // 拿不到就当作未知：保留该账号已有会话，本轮不判定下课
         if (onLesson == null) {
           for (final k in _sessions.keys) {
-            if (k.startsWith('${user.uid}|')) alive.add(k);
+            if (k.startsWith('${user.requestKey}|')) alive.add(k);
           }
           continue;
         }
@@ -155,16 +146,16 @@ class AutoAnswerEngine {
         // 课程归属校验：用「该账号自己选修的课程 ID」作为权威数据源，
         // 而不是 getCoursesList 的过滤结果（它接口失败/字段不匹配时返回 null 或空，
         // 会导致归属校验被跳过，替别人上课）。
-        Set<String>? ownCourseIds = _courseCache[user.uid];
-        final cachedAt = _courseCacheAt[user.uid];
+        Set<String>? ownCourseIds = _courseCache[user.requestKey];
+        final cachedAt = _courseCacheAt[user.requestKey];
         final expired =
             cachedAt == null || DateTime.now().difference(cachedAt) > _courseCacheTtl;
         if (ownCourseIds == null || expired) {
           try {
             ownCourseIds = await RCCourseApi.getOwnCourseIds(userId: user.requestKey);
             if (ownCourseIds != null && ownCourseIds.isNotEmpty) {
-              _courseCache[user.uid] = ownCourseIds;
-              _courseCacheAt[user.uid] = DateTime.now();
+              _courseCache[user.requestKey] = ownCourseIds;
+              _courseCacheAt[user.requestKey] = DateTime.now();
             }
           } catch (e) {
             logger.w('后台答题：拉取 ${user.name} 课程列表失败: $e');
@@ -184,7 +175,7 @@ class AutoAnswerEngine {
             continue;
           }
 
-          final key = '${user.uid}|$lessonId';
+          final key = '${user.requestKey}|$lessonId';
           // 页面正在打开这节课，交给页面自己跟，后台不重复连接
           if (_paused.contains(key)) continue;
           alive.add(key);
@@ -241,7 +232,9 @@ class AutoAnswerEngine {
         return;
       }
 
-      final server = PlatformManager().currentServer.name;
+      final server = s.user.server.isNotEmpty
+          ? s.user.server
+          : PlatformManager().currentServer.name;
       final wsUrl = server == 'yuketang'
           ? 'wss://www.yuketang.cn/wsapp/'
           : 'wss://$server.yuketang.cn/wsapp/';
@@ -435,14 +428,14 @@ class AutoAnswerEngine {
 
     final current = s.currentProblem;
     if (current != null &&
-        !_answered.contains('${s.user.uid}|${current.problemId}')) {
+        !_answered.contains('${s.user.requestKey}|${current.problemId}')) {
       return current;
     }
 
     for (final slide in s.slides) {
       final p = slide.problem;
       if (p == null) continue;
-      if (_answered.contains('${s.user.uid}|${p.problemId}')) continue;
+      if (_answered.contains('${s.user.requestKey}|${p.problemId}')) continue;
       return p;
     }
     return null;
@@ -452,9 +445,9 @@ class AutoAnswerEngine {
 
   Future<void> _answerProblem(
       _LessonSession s, String problemId, Map eventProblem) async {
-    final key = '${s.user.uid}|$problemId';
+    final key = '${s.user.requestKey}|$problemId';
     if (_answered.contains(key) || _answering.contains(key)) return;
-    if (!AiAnswerService().isEnabledFor(s.user.uid)) return;
+    if (!AiAnswerService().isEnabledFor(s.user.requestKey)) return;
 
     _answering.add(key);
     final sw = Stopwatch()..start();
@@ -505,7 +498,7 @@ class AutoAnswerEngine {
       if (resp != null && resp['code'] == 0) {
         // 事件 id 与课件 id 都标记，保证页面/后台两侧都能正确去重
         _answered.add(key);
-        _answered.add('${s.user.uid}|$submitId');
+        _answered.add('${s.user.requestKey}|$submitId');
         final name = s.courseName ?? s.lessonId;
         logger.i('后台答题成功：${s.user.name} · $name · 题目 $submitId'
             ' · 耗时 ${sw.elapsedMilliseconds}ms');
@@ -692,7 +685,7 @@ class _LessonSession {
   int misses = 0;
   Timer? reconnectTimer;
 
-  String get key => '${user.uid}|$lessonId';
+  String get key => '${user.requestKey}|$lessonId';
 }
 
 /// 待提交的答案

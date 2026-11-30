@@ -122,13 +122,23 @@ class AccountManager {
     return value;
   }
 
+  static User? _findByUidAndPlatform(String uid, String platform) {
+    for (final acc in _accounts) {
+      if (acc.uid == uid && acc.platform == platform) return acc;
+    }
+    return null;
+  }
+
   /// 设置当前会话的用户 ID（只影响“浏览哪个账号”，不影响后台托管）
-  static Future<void> setCurrentSession(String? userId) async {
+  static Future<void> setCurrentSession(String? userId,
+      {String? platform}) async {
     _currentSessionId = userId;
 
     if (userId != null) {
       StorageManager.prefs.setString(_sessionKey, userId);
-      final user = getAccountById(userId);
+      final user = platform == null
+          ? getAccountById(userId)
+          : (_findByUidAndPlatform(userId, platform) ?? getAccountById(userId));
       if (user == null) {
         AccountChangeNotifier().notifyAccountChanged();
         return;
@@ -210,7 +220,7 @@ class AccountManager {
       _accounts.add(user);
       // 如果没有当前会话，自动设置为当前账户
       if (!hasActiveSession()) {
-        await setCurrentSession(user.uid);
+        await setCurrentSession(user.uid, platform: user.platform);
         if (user.imAccount != null) {
           EasemobIM().login(user.imAccount!['userName']!, user.imAccount!['password']!);
         }

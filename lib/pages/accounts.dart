@@ -313,7 +313,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
   Widget _buildAccountCard(User user, bool isSelected, bool isCurrent) {
     final scheme = Theme.of(context).colorScheme;
     final cfg = AutoSignService().config;
-    final mode = cfg.modeOf(user.uid);
+    final mode = cfg.modeOf(user.requestKey);
     final aiOn = AiAnswerService().enabledAccounts[user.uid] == true;
     final today = _todayCounts[user.name] ?? 0;
 
@@ -402,28 +402,26 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
                   ),
                 ],
               ),
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _modeChip(user, '托管', AutoSignMode.auto, mode),
-                  const SizedBox(width: 6),
                   _modeChip(user, '定时', AutoSignMode.scheduled, mode),
-                  const SizedBox(width: 6),
                   _modeChip(user, '手动', AutoSignMode.manual, mode),
-                  const Spacer(),
                   if (mode == AutoSignMode.scheduled)
-                    Flexible(
-                      child: TextButton(
-                        onPressed: () => _editSchedule(user),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                        ),
-                        child: Text(
-                          _scheduleLabel(user),
-                          style: const TextStyle(fontSize: 11),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    TextButton(
+                      onPressed: () => _editSchedule(user),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      child: Text(
+                        _scheduleLabel(user),
+                        style: const TextStyle(fontSize: 11),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                 ],
@@ -542,8 +540,18 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
         : PlatformType.chaoxing;
     if (PlatformManager().currentPlatform != target) {
       await PlatformManager().setPlatform(target);
-      if (mounted) setState(() {});
     }
+    // 雨课堂账号要回到它自己的服务器，别用另一个服务器的域名去登录
+    if (user.isRainClassroom && user.server.isNotEmpty) {
+      final server = RainClassroomServerType.values.firstWhere(
+        (e) => e.name == user.server,
+        orElse: () => PlatformManager().currentServer,
+      );
+      if (PlatformManager().currentServer != server) {
+        await PlatformManager().setServer(server);
+      }
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _openLogin(
@@ -566,17 +574,17 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
 
   Future<void> _setMode(User user, AutoSignMode mode) async {
     final cfg = AutoSignService().config;
-    cfg.setMode(user.uid, mode);
+    cfg.setMode(user.requestKey, mode);
     await AutoSignService().updateConfig(cfg);
     if (mode == AutoSignMode.scheduled &&
-        cfg.scheduledOf(user.uid).timeRanges.isEmpty) {
+        cfg.scheduledOf(user.requestKey).timeRanges.isEmpty) {
       await _editSchedule(user);
     }
     if (mounted) setState(() {});
   }
 
   String _scheduleLabel(User user) {
-    final ranges = AutoSignService().config.scheduledOf(user.uid).timeRanges;
+    final ranges = AutoSignService().config.scheduledOf(user.requestKey).timeRanges;
     if (ranges.isEmpty) return '设置时间';
     return ranges.map((r) => '${r.start}-${r.end}').join(' / ');
   }
@@ -586,7 +594,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
 
   Future<void> _editSchedule(User user) async {
     final cfg = AutoSignService().config;
-    final scheduled = cfg.scheduledOf(user.uid);
+    final scheduled = cfg.scheduledOf(user.requestKey);
 
     await showDialog<void>(
       context: context,
@@ -781,7 +789,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     var scheduled = 0;
     var manual = 0;
     for (final user in _accounts) {
-      switch (cfg.modeOf(user.uid)) {
+      switch (cfg.modeOf(user.requestKey)) {
         case AutoSignMode.auto:
           auto++;
           break;

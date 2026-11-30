@@ -112,9 +112,9 @@ class _PresentationPageState extends State<PresentationPage> {
     super.initState();
     _pageUser = AccountManager.currentUser;
     // 页面接管这节课：让后台答题引擎让出，避免同一账号建两条课堂连接
-    final uid = _pageUser?.uid;
-    if (uid != null) {
-      AutoAnswerEngine().pauseSession(uid, widget.lessonId);
+    final accountKey = _pageUser?.requestKey;
+    if (accountKey != null) {
+      AutoAnswerEngine().pauseSession(accountKey, widget.lessonId);
     }
     _initialize();
     _startForegroundService();
@@ -123,9 +123,9 @@ class _PresentationPageState extends State<PresentationPage> {
   @override
   void dispose() {
     // 页面关闭：把这节课交还后台答题引擎继续跟
-    final uid = AccountManager.currentUser?.uid;
-    if (uid != null) {
-      AutoAnswerEngine().resumeSession(uid, widget.lessonId);
+    final accountKey = _pageUser?.requestKey;
+    if (accountKey != null) {
+      AutoAnswerEngine().resumeSession(accountKey, widget.lessonId);
     }
 
     // 发送离开课堂消息
@@ -197,7 +197,7 @@ class _PresentationPageState extends State<PresentationPage> {
       final isCurrent = current != null && u.uid == current.uid;
       if (!isCurrent &&
           respectMode &&
-          service.config.modeOf(u.uid) == AutoSignMode.manual) {
+          service.config.modeOf(u.requestKey) == AutoSignMode.manual) {
         logger.i('跳过手动模式账号 ${u.name}（课堂 $lessonId）');
         continue;
       }

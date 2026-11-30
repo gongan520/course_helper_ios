@@ -88,7 +88,7 @@ class CookieManager {
   static Uri domainUriFor(User? user) {
     final rain = user?.isRainClassroom ?? PlatformManager().isRainClassroom;
     return rain
-        ? Uri.parse(ApiService.serverBaseUrlMap[PlatformManager().currentServer]!)
+        ? Uri.parse(ApiService.serverHostOf(user))
         : Uri.parse('https://.chaoxing.com');
   }
 

@@ -308,11 +308,20 @@ class ApiService {
       PlatformManager().isRainClassroom;
 
   /// 雨课堂接口用相对路径，这里补全主机；学习通接口本身都是绝对地址
-  static String _absoluteUrl(String url, bool rain) {
+  static String _absoluteUrl(String url, bool rain, User? user) {
     if (!rain) return url;
     if (url.startsWith('http')) return url;
-    final host = serverBaseUrlMap[PlatformManager().currentServer]!;
+    final host = serverHostOf(user);
     return '$host$url';
+  }
+
+  /// 账号自己的雨课堂服务器；老账号没记服务器时退回全局设置
+  static String serverHostOf(User? user) {
+    final name = user?.server ?? '';
+    for (final entry in serverBaseUrlMap.entries) {
+      if (entry.key.name == name) return entry.value;
+    }
+    return serverBaseUrlMap[PlatformManager().currentServer]!;
   }
 
   /// 发送 HTTP 请求
@@ -332,7 +341,7 @@ class ApiService {
     try {
       final requestUser = _userFor(userId);
       final rain = _isRainRequest(requestUser, userId);
-      final finalUrl = _absoluteUrl(url, rain);
+      final finalUrl = _absoluteUrl(url, rain, requestUser);
 
       final baseHeaders = rain
           ? HeadersManager.rainClassroomHeaders
