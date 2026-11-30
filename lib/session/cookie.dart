@@ -193,7 +193,7 @@ class CookieManager {
       }
       await cookieJar.saveFromResponse(uri, cookies);
     } catch (e) {
-      logger.e('用户 $userId 的 Cookie 加载失败：$e');
+      logger.e('用户 $accountKey 的 Cookie 加载失败：$e');
     }
   }
 
