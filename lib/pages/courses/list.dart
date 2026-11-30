@@ -24,6 +24,7 @@ import '../actives/questionnaire.dart';
 import '../actives/pick.dart';
 import 'content.dart';
 import '../presentation.dart';
+import 'all_courses.dart';
 import '../sign_center.dart';
 import '../push/groups.dart';
 import '../../push/easemob.dart';
@@ -848,6 +849,14 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
         backgroundColor: Theme.of(context).colorScheme.primary,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.view_list_outlined),
+            tooltip: '全部账号课程',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AllCoursesPage()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.account_circle_outlined),
             tooltip: '账号',

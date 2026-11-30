@@ -291,6 +291,8 @@ class AutoSignService {
   bool get isInitialized => _initialized;
 
   Timer? _pollTimer;
+  Timer? _chaoxingTimer;
+  bool _chaoxingBusy = false;
 
   // 灵动岛数据：今日签到次数、最近签到的账号、当前心情
   int _liveSignedCount = 0;
@@ -390,6 +392,20 @@ class AutoSignService {
       );
       // 启动后立即轮询一次
       Future.delayed(const Duration(seconds: 3), () => _pollSignIns());
+
+      // 学习通没有可用的多账号推送，单独用短间隔轮询，把延迟压到 8 秒内
+      _chaoxingTimer?.cancel();
+      _chaoxingTimer = Timer.periodic(const Duration(seconds: 8), (_) async {
+        if (_chaoxingBusy || !_hasAnyAccountToWatch) return;
+        _chaoxingBusy = true;
+        try {
+          await _pollChaoxing(scheduledOnly: false);
+        } catch (e) {
+          logger.w('学习通轮询失败: $e');
+        } finally {
+          _chaoxingBusy = false;
+        }
+      });
 
       // 灵动岛 5 分钟心跳：只更新状态、不做任何会计数。
       // 作用是让活动定期被「摸一下」—— 万一被系统回收，update 会自动重建；
@@ -512,6 +528,7 @@ class AutoSignService {
 
   void dispose() {
     _pollTimer?.cancel();
+    _chaoxingTimer?.cancel();
     _liveMoodTimer?.cancel();
     _liveHeartbeatTimer?.cancel();
   }
@@ -613,9 +630,8 @@ class AutoSignService {
   Future<void> _pollSignIns({bool scheduledOnly = false}) async {
     if (!_hasAnyAccountToWatch) return;
     try {
-      // 双平台并行：两条链路各自处理自己平台的账号
+      // 学习通由独立的 8 秒短轮询处理，这里只跑雨课堂
       await _pollRainClassroom(scheduledOnly: scheduledOnly);
-      await _pollChaoxing(scheduledOnly: scheduledOnly);
       _prunePendingQr();
       // 手动模式：只检测定位签到、准备好坐标，不提交
       await _scanManualLocationPending();

@@ -1,6 +1,6 @@
 {
-  "version": "1.6.8",
-  "release_notes": "1. 账号隔离加强：签到模式、定时时间段、AI 开关、待签条目、课堂 token、答题会话全部改用「平台:uid」键\n2. AI 答题按账号独立：每个雨课堂账号自己的会话、课程归属校验、题目与提交，不再依赖签到模式\n3. 雨课堂账号记录所属服务器（雨课堂/荷塘/长江/黄河），请求、Cookie、WebSocket 都按账号服务器走，多服务器账号不会串\n4. 重新登录会回到该账号自己的服务器\n5. 账号卡片的模式 chip 改为换行布局，窄屏不再溢出\n6. AI 设置页补充说明：开启后会自动进课堂（等同签到）",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.8/CourseHelper_1.6.8_unsigned.ipa",
+  "version": "1.6.9",
+  "release_notes": "1. 学习通改为独立 8 秒轮询，不再等主轮询的 30 秒，签到延迟压到 8 秒内\n2. 课程页新增「全部账号课程」，雨课堂和学习通所有账号的课程聚合在一页，带账号与平台标识\n3. 重新登录先尝试用现有 Cookie 静默恢复登录态，恢复成功就不需要验证码\n4. 账号失效改为连续两次刷新失败才标记，避免网络抖动误报\n5. 保留 1.6.8 的账号隔离、AI 按账号独立、账号级服务器等修复",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.9/CourseHelper_1.6.9_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

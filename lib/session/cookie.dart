@@ -98,6 +98,7 @@ class CookieManager {
   static CookieJar get tempCookieJar => _tempCookieJar;
 
   static int _refreshCounts = 0; // 只为每个平台刷新一次
+  static final Map<String, int> _refreshFails = {};
 
   static Future<void> initialize() async {
     await loadAllCookies();
@@ -146,11 +147,16 @@ class CookieManager {
       );
       for (var i = 0; i < group.length; i++) {
         final user = results[i];
+        final key = group[i].requestKey;
         if (user != null) {
+          _refreshFails.remove(key);
           await AccountManager.addAccount(user);
           successCount++;
         } else {
-          group[i].setStatus(false);
+          // 单次网络抖动不算失效：连续两次失败才标记为过期
+          final fails = (_refreshFails[key] ?? 0) + 1;
+          _refreshFails[key] = fails;
+          if (fails >= 2) group[i].setStatus(false);
           failCount++;
         }
       }

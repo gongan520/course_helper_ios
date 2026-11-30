@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../session/account.dart';
 import '../session/credential.dart';
+import '../api/login.dart';
 import '../models/user.dart';
 import '../platform.dart';
 import '../utils/logger.dart';
@@ -446,6 +447,8 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
 
   Future<void> _relogin(User user) async {
     _reloginShowPassword = false;
+    // 先试着用现有 Cookie 静默恢复，能恢复就不用再登录
+    if (await _trySessionRefresh(user)) return;
     final cred = CredentialStore.load(user.requestKey);
     final account =
         (cred?.account.isNotEmpty ?? false) ? cred!.account : user.phone;
@@ -531,6 +534,28 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
         },
       ),
     );
+  }
+
+  /// 用账号现有 Cookie 拉一次用户信息：成功说明登录态还在，直接复活
+  Future<bool> _trySessionRefresh(User user) async {
+    try {
+      await _ensureLoginPlatform(user);
+      final refreshed = user.isRainClassroom
+          ? await RCLoginApi(user).getUserInfo()
+          : await CXLoginApi(user).getUserInfo();
+      if (refreshed == null) return false;
+      refreshed.server = user.server;
+      await AccountManager.addAccount(refreshed);
+      await _loadAccounts();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${user.name} 登录态已恢复')),
+        );
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 登录页按全局平台选接口，重新登录前先把平台切到该账号所属平台
