@@ -32,6 +32,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
   PlatformType _selectedPlatform = PlatformManager().currentPlatform;
   StreamSubscription? _accountChangeSubscription;
   Map<String, int> _todayCounts = {};
+  bool _reloginShowPassword = false;
 
   @override
   void initState() {
@@ -446,15 +447,26 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
   }
 
   Future<void> _relogin(User user) async {
+    _reloginShowPassword = false;
     final cred = CredentialStore.load(user.requestKey);
-    final type = cred?.type ?? 'qr';
-    final account = (cred?.account.isNotEmpty ?? false) ? cred!.account : user.phone;
+    final account =
+        (cred?.account.isNotEmpty ?? false) ? cred!.account : user.phone;
 
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final showPassword = cred?.hasPassword == true;
+          final hasPassword = cred?.hasPassword == true;
+          final showPwd = _reloginShowPassword;
+
+          Widget hint(String text) => Text(
+                text,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+              );
+
           return AlertDialog(
             title: Text('${user.name} · 重新登录'),
             content: Column(
@@ -462,21 +474,36 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('账号：$account'),
-                if (showPassword) ...[
-                  const SizedBox(height: 8),
-                  Text('密码：${cred!.password}'),
-                ] else ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    type == 'captcha' ? '上次使用验证码登录' : '上次使用扫码登录',
-                    style: TextStyle(
-                        color: Theme.of(context).colorScheme.outline),
+                const SizedBox(height: 8),
+                if (hasPassword) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '密码：${showPwd ? cred!.password : '••••••••'}',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => setDialogState(
+                            () => _reloginShowPassword = !_reloginShowPassword),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
+                        child: Text(showPwd ? '隐藏' : '显示',
+                            style: const TextStyle(fontSize: 11)),
+                      ),
+                    ],
                   ),
-                ],
+                ] else if (cred?.type == 'captcha')
+                  hint('未保存密码（上次是验证码登录），需要重新获取验证码')
+                else
+                  hint('未保存密码（上次是扫码登录），需要重新扫码'),
               ],
             ),
             actions: [
-              if (showPassword)
+              if (hasPassword)
                 FilledButton(
                   onPressed: () {
                     Navigator.pop(dialogContext);
@@ -484,13 +511,14 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
                   },
                   child: const Text('登录'),
                 ),
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  _openLogin(user, 'captcha', cred);
-                },
-                child: const Text('验证码登录'),
-              ),
+              if (hasPassword || cred?.type == 'captcha')
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    _openLogin(user, 'captcha', cred);
+                  },
+                  child: const Text('验证码登录'),
+                ),
               TextButton(
                 onPressed: () async {
                   Navigator.pop(dialogContext);

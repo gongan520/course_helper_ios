@@ -1,6 +1,6 @@
 {
-  "version": "1.6.6",
-  "release_notes": "1. 账号过期时卡片上出现「重新登录」按钮，未过期不显示\n2. 登录成功后记住账号和密码（本地 AES 加密存储），重新登录弹窗直接带出账号密码\n3. 上次用验证码/扫码登录的账号，重新登录提供「验证码登录」「扫码登录」两个入口\n4. 重新登录前自动把平台切到该账号所属平台，避免用错接口\n5. 修复切到学习通后雨课堂签到失败：切换平台不再重载账号和会话，请求按账号键判断平台\n6. 课堂页固定使用打开时的账号，不再跟随当前浏览账号变化",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.6/CourseHelper_1.6.6_unsigned.ipa",
+  "version": "1.6.7",
+  "release_notes": "1. 修正重新登录说明：只有密码登录会保存密码；验证码登录只记账号，扫码登录不记密码\n2. 重新登录弹窗按上次登录方式给出可用入口：密码/验证码/扫码\n3. 密码默认打码，点「显示」才展开\n4. 其余同 1.6.6：过期账号才显示重新登录、登录前自动切平台、修复切平台导致雨课堂签到失效",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.7/CourseHelper_1.6.7_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
