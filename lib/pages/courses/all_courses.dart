@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../api/course.dart';
-import '../models/course.dart';
-import '../models/user.dart';
-import '../session/account.dart';
-import '../utils/logger.dart';
+import '../../api/course.dart';
+import '../../models/course.dart';
+import '../../models/user.dart';
+import '../../session/account.dart';
+import '../../utils/logger.dart';
 import 'content.dart';
-import 'presentation.dart';
+import '../presentation.dart';
 
 class _OwnedCourse {
   final User user;
