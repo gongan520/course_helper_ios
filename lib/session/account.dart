@@ -73,14 +73,37 @@ class AccountManager {
     return result;
   }
 
-  /// 保存账户列表：按账号自己的平台拆分写回各自分库
+  /// 保存账户列表。
+  ///
+  /// 与磁盘上已有的账号做合并后再写回：只覆盖同平台同 uid 的条目，
+  /// 不会因为内存里某一刻只有部分账号，就把其它账号从存储里抹掉。
+  /// 删除走 [removeAccounts] → [_removeFromStorage]。
   static Future<void> _saveAccounts() async {
-    final cx = _accounts.where((u) => !u.isRainClassroom).toList();
-    final rc = _accounts.where((u) => u.isRainClassroom).toList();
+    final stored = await _getAllAccountsFromStorage();
+    final merged = <String, User>{};
+    for (final user in stored) {
+      merged['${user.platform}|${user.uid}'] = user;
+    }
+    for (final user in _accounts) {
+      merged['${user.platform}|${user.uid}'] = user;
+    }
+    await _writeBuckets(merged.values.toList());
+  }
+
+  static Future<void> _writeBuckets(List<User> users) async {
+    final cx = users.where((u) => !u.isRainClassroom).toList();
+    final rc = users.where((u) => u.isRainClassroom).toList();
     await StorageManager.prefs.setString(
         _chaoxingAccountsKey, json.encode(cx.map((u) => u.toJson()).toList()));
     await StorageManager.prefs.setString(
         _rainClassroomAccountsKey, json.encode(rc.map((u) => u.toJson()).toList()));
+  }
+
+  /// 从存储里真正删除账号（保存时是合并写，不能靠覆盖删除）
+  static Future<void> _removeFromStorage(List<String> userIds) async {
+    final stored = await _getAllAccountsFromStorage();
+    final keep = stored.where((u) => !userIds.contains(u.uid)).toList();
+    await _writeBuckets(keep);
   }
   
   /// 获取当前会话的用户 ID
@@ -188,7 +211,7 @@ class AccountManager {
   /// 批量删除账户
   static Future<void> removeAccounts(List<String> userIds) async {
     _accounts.removeWhere((acc) => userIds.contains(acc.uid));
-    _saveAccounts();
+    await _removeFromStorage(userIds);
 
     for (var uid in userIds) {
       if (uid == currentSessionId) {

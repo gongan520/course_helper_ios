@@ -28,13 +28,26 @@ class User {
         phone: json['phone'] ?? '未知手机号',
         uid: json['uid'] ?? '0',
         school: json['school'] ?? '未知学校',
-        platform: json['platform'] ?? 'chaoxing',
+        platform: _normalizePlatform(json['platform']),
         imAccount: json['imAccount'] != null ?
         Map<String, String>.from(json['imAccount']) : null,
         deviceInfo: json['deviceInfo'] != null ?
         Map<String, dynamic>.from(json['deviceInfo']) : null,
         status: json['status'] ?? true
     );
+  }
+
+  /// 兼容历史版本写进去的各种平台写法，避免账号在分组里“消失”
+  static String _normalizePlatform(dynamic value) {
+    final raw = (value ?? '').toString().toLowerCase();
+    if (raw.contains('rain') ||
+        raw.contains('yuketang') ||
+        raw == 'pro' ||
+        raw.contains('changjiang') ||
+        raw.contains('huanghe')) {
+      return 'rainClassroom';
+    }
+    return 'chaoxing';
   }
 
   Map<String, dynamic> toJson() {

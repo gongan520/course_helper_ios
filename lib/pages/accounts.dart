@@ -10,6 +10,9 @@ import '../platform.dart';
 import '../utils/logger.dart';
 import '../push/easemob.dart';
 import '../push/update.dart';
+import '../service/auto_sign.dart';
+import '../service/ai_answer.dart';
+import '../service/sign_history.dart';
 import 'widget/avatar.dart';
 import 'login.dart';
 
@@ -27,6 +30,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
   String? _currentAccountId;
   PlatformType _selectedPlatform = PlatformManager().currentPlatform;
   StreamSubscription? _accountChangeSubscription;
+  Map<String, int> _todayCounts = {};
 
   @override
   void initState() {
@@ -56,9 +60,25 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
   }
 
   Future<void> _loadAccounts() async {
+    final counts = <String, int>{};
+    try {
+      final records = await SignHistoryStore().recent(limit: 50);
+      final now = DateTime.now();
+      for (final r in records) {
+        if (!r.success) continue;
+        if (r.time.year == now.year &&
+            r.time.month == now.month &&
+            r.time.day == now.day) {
+          counts[r.accountName] = (counts[r.accountName] ?? 0) + 1;
+        }
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
     setState(() {
       _accounts = AccountManager.allAccounts;
       _currentAccountId = AccountManager.currentSessionId;
+      _todayCounts = counts;
     });
   }
 
@@ -276,60 +296,224 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     );
   }
 
-  Widget _buildListItemContent(
-      BuildContext context, User user, bool isSelected, bool isCurrentAccount) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      leading: AvatarWidget(key: ValueKey(user.avatar), imageUrl: user.avatar),
-      title: _buildTitle(user, isCurrentAccount),
-      subtitle: Text('ID: ${user.uid}\n手机号: ${user.phone}'),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!user.status)
-            Tooltip(
-              message: '账号失效',
-              child: Icon(
-                Icons.error_outline,
-                color: Colors.red,
-                size: 30
-              )
-            ),
-          if (isCurrentAccount && user.isChaoxing)
-            IconButton(
-              icon: Icon(
-                EasemobIM().isLoggedIn ?
-                Icons.notifications : Icons.notifications_off,
-                color: EasemobIM().isLoggedIn ?
-                Theme.of(context).colorScheme.primary : Colors.grey
+  Widget _buildAccountCard(User user, bool isSelected, bool isCurrent) {
+    final scheme = Theme.of(context).colorScheme;
+    final cfg = AutoSignService().config;
+    final mode = cfg.modeOf(user.uid);
+    final aiOn = AiAnswerService().enabledAccounts[user.uid] == true;
+    final today = _todayCounts[user.name] ?? 0;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      color: isCurrent ? scheme.primaryContainer : null,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _isMultiSelectMode
+            ? () => _toggleSelection(user.uid)
+            : () => _switchToAccount(user),
+        onLongPress: () {
+          _toggleMultiSelect();
+          _toggleSelection(user.uid);
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  AvatarWidget(key: ValueKey(user.avatar), imageUrl: user.avatar),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildTitle(user, isCurrent),
+                        const SizedBox(height: 2),
+                        Text(
+                          'ID ${user.uid} · ${user.phone}',
+                          style: TextStyle(fontSize: 11, color: scheme.outline),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!user.status)
+                    const Icon(Icons.error_outline, color: Colors.red, size: 20),
+                  if (_isMultiSelectMode)
+                    Checkbox(
+                      value: isSelected,
+                      onChanged: (_) => _toggleSelection(user.uid),
+                    ),
+                ],
               ),
-              iconSize: 30,
-              tooltip: '消息推送',
-              onPressed: () async {
-                if (EasemobIM().isLoggedIn) {
-                  await EasemobIM().logout();
-                } else {
-                  await EasemobIM().loginCurrentAccount();
-                }
-              },
-            ),
-          Visibility(
-            visible: _isMultiSelectMode,
-            child: Checkbox(
-              value: isSelected,
-              onChanged: (bool? value) {
-                if (value != null) _toggleSelection(user.uid);
-              },
-            ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Text(
+                    user.status ? '在线' : '失效',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: user.status ? Colors.green : Colors.red,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text('今日签到 $today',
+                      style: TextStyle(fontSize: 11, color: scheme.outline)),
+                  const Spacer(),
+                  Text('AI',
+                      style: TextStyle(fontSize: 11, color: scheme.outline)),
+                  Transform.scale(
+                    scale: 0.75,
+                    child: Switch(
+                      value: aiOn,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: (v) async {
+                        await AiAnswerService().setEnabledFor(user.uid, v);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  _modeChip(user, '托管', AutoSignMode.auto, mode),
+                  const SizedBox(width: 6),
+                  _modeChip(user, '定时', AutoSignMode.scheduled, mode),
+                  const SizedBox(width: 6),
+                  _modeChip(user, '手动', AutoSignMode.manual, mode),
+                  const Spacer(),
+                  if (mode == AutoSignMode.scheduled)
+                    Flexible(
+                      child: TextButton(
+                        onPressed: () => _editSchedule(user),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
+                        child: Text(
+                          _scheduleLabel(user),
+                          style: const TextStyle(fontSize: 11),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-      onTap: _isMultiSelectMode ? null : () => _switchToAccount(user),
-      onLongPress: () {
-        _toggleMultiSelect();
-        _toggleSelection(user.uid);
-      },
     );
+  }
+
+  Widget _modeChip(
+      User user, String label, AutoSignMode target, AutoSignMode current) {
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 11)),
+      selected: target == current,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      onSelected: (_) => _setMode(user, target),
+    );
+  }
+
+  Future<void> _setMode(User user, AutoSignMode mode) async {
+    final cfg = AutoSignService().config;
+    cfg.setMode(user.uid, mode);
+    await AutoSignService().updateConfig(cfg);
+    if (mode == AutoSignMode.scheduled &&
+        cfg.scheduledOf(user.uid).timeRanges.isEmpty) {
+      await _editSchedule(user);
+    }
+    if (mounted) setState(() {});
+  }
+
+  String _scheduleLabel(User user) {
+    final ranges = AutoSignService().config.scheduledOf(user.uid).timeRanges;
+    if (ranges.isEmpty) return '设置时间';
+    return ranges.map((r) => '${r.start}-${r.end}').join(' / ');
+  }
+
+  static String _fmtTime(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _editSchedule(User user) async {
+    final cfg = AutoSignService().config;
+    final scheduled = cfg.scheduledOf(user.uid);
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          Future<void> addRange() async {
+            final start = await showTimePicker(
+              context: context,
+              initialTime: const TimeOfDay(hour: 8, minute: 0),
+            );
+            if (start == null) return;
+            final end = await showTimePicker(
+              context: context,
+              initialTime: start,
+            );
+            if (end == null) return;
+            setDialogState(() {
+              scheduled.timeRanges
+                  .add(TimeRange(start: _fmtTime(start), end: _fmtTime(end)));
+            });
+          }
+
+          return AlertDialog(
+            title: Text('${user.name} · 定时时间段'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (scheduled.timeRanges.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text('还没有时间段'),
+                    ),
+                  for (var i = 0; i < scheduled.timeRanges.length; i++)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                          '${scheduled.timeRanges[i].start} - ${scheduled.timeRanges[i].end}'),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed: () => setDialogState(
+                            () => scheduled.timeRanges.removeAt(i)),
+                      ),
+                    ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: addRange,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('添加时间段'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('完成'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    await AutoSignService().updateConfig(cfg);
+    if (mounted) setState(() {});
   }
 
   void _showAboutDialog() async {
@@ -446,8 +630,28 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
   /// 按平台分组：学习通在前，雨课堂在后
   List<Widget> _buildAccountGroups() {
     final groups = <Widget>[];
+    final cfg = AutoSignService().config;
     final cx = _accounts.where((u) => u.isChaoxing).toList();
     final rc = _accounts.where((u) => u.isRainClassroom).toList();
+
+    var auto = 0;
+    var scheduled = 0;
+    var manual = 0;
+    for (final user in _accounts) {
+      switch (cfg.modeOf(user.uid)) {
+        case AutoSignMode.auto:
+          auto++;
+          break;
+        case AutoSignMode.scheduled:
+          scheduled++;
+          break;
+        case AutoSignMode.manual:
+          manual++;
+          break;
+      }
+    }
+
+    groups.add(_buildStatsHeader(auto, scheduled, manual));
 
     void addGroup(String label, List<User> users) {
       if (users.isEmpty) return;
@@ -464,19 +668,44 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
       for (final user in users) {
         final isSelected = _selectedAccounts.contains(user.uid);
         final isCurrent = user.uid == _currentAccountId;
-        groups.add(Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          color: isCurrent
-              ? Theme.of(context).colorScheme.primaryContainer
-              : null,
-          child: _buildListItemContent(context, user, isSelected, isCurrent),
-        ));
+        groups.add(_buildAccountCard(user, isSelected, isCurrent));
       }
     }
 
-    addGroup('学习通', cx);
     addGroup('雨课堂', rc);
+    addGroup('学习通', cx);
     return groups;
+  }
+
+  Widget _buildStatsHeader(int auto, int scheduled, int manual) {
+    final scheme = Theme.of(context).colorScheme;
+
+    Widget item(String value, String label, Color color) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value,
+              style: TextStyle(
+                  fontSize: 18, fontWeight: FontWeight.w600, color: color)),
+          Text(label, style: TextStyle(fontSize: 11, color: scheme.outline)),
+        ],
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+      child: Row(
+        children: [
+          item('${_accounts.length}', '账号', scheme.onSurface),
+          const SizedBox(width: 22),
+          item('$auto', '托管', Colors.green),
+          const SizedBox(width: 22),
+          item('$scheduled', '定时', Colors.orange),
+          const SizedBox(width: 22),
+          item('$manual', '手动', scheme.outline),
+        ],
+      ),
+    );
   }
 
   Future<void> _selectPlatform(String key) async {
