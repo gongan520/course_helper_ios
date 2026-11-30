@@ -1,6 +1,6 @@
 {
-  "version": "1.6.4",
-  "release_notes": "1. 账号卡片恢复托管/定时/手动三个模式，直接点选即生效，定时可当场设置时间段\n2. 账号卡片恢复 AI 开关、在线状态、今日签到次数\n3. 账号页顶部恢复统计：账号数 / 托管 / 定时 / 手动\n4. 账号分组顺序改为雨课堂在前、学习通在后，与效果图一致\n5. 修复账号丢失：保存账号改为与磁盘合并写，不再因为内存里只有部分账号就覆盖掉其它账号\n6. 兼容历史平台写法（rainClassroom/rainclassroom/yuketang 等），避免账号在分组里消失",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.4/CourseHelper_1.6.4_unsigned.ipa",
+  "version": "1.6.5",
+  "release_notes": "1. 账号内部改用「平台:uid」唯一键：Cookie、账号查找、请求路由都按平台隔离，两个平台 uid 相同也不会串账号\n2. 雨课堂签到、AI 答题、题目图片下载全部带平台键，只使用本账号的登录态\n3. Cookie 存储按平台键分文件，旧版按 uid 存的会自动读取迁移\n4. 扫码、学习通活动页的账号选择器、多账号状态查询都只处理本平台账号\n5. 账号页模式/统计/AI 开关与效果图对齐",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.5/CourseHelper_1.6.5_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

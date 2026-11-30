@@ -239,11 +239,13 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
       // 不传 uid 时接口会退回全局 currentSessionId，而它可能被后台任务或
       // 其他账号的请求改掉，结果就是把别人正在上的课刷进当前账号的列表里
       // （同一门课不同教学班时尤其明显）。
-      final uid = AccountManager.currentUser?.uid;
-      if (uid == null) return;
+      final account = AccountManager.currentUser;
+      if (account == null) return;
+      final uid = account.uid;
 
       try {
-        final onLessonCourses = await RCCourseApi.getOnLesson(userId: uid);
+        final onLessonCourses =
+            await RCCourseApi.getOnLesson(userId: account.requestKey);
         if (onLessonCourses == null || !mounted) return;
         // 请求期间用户切换了账号：这批数据属于旧账号，直接丢弃
         if (AccountManager.currentSessionId != uid) return;
@@ -552,9 +554,10 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
   /// 找出「确实有这节课」的账号
   Future<List<User>> _accountsHavingLesson(String lessonId) async {
     final result = <User>[];
-    for (final user in AccountManager.allAccounts) {
+    // 只查雨课堂账号：学习通账号没有这套 lessonId / onLesson
+    for (final user in AccountManager.accountsOf(true)) {
       try {
-        final onLesson = await RCCourseApi.getOnLesson(userId: user.uid);
+        final onLesson = await RCCourseApi.getOnLesson(userId: user.requestKey);
         final has = onLesson?.any(
               (e) => e['lessonId']?.toString() == lessonId,
             ) ??

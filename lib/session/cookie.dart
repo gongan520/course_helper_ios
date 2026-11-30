@@ -16,11 +16,12 @@ class CookieInterceptor extends Interceptor {
     if (options.headers['Cookie'] == null) {
       final uri = options.uri;
       List<Cookie> cookies = [];
-      final String? userId = options.extra['userId'];
+      final String? accountKey = options.extra['userId'];
 
-      if (userId != null) {
-        CookieJar? cookieJar = userId.isEmpty ?
-        CookieManager.tempCookieJar : CookieManager.getCookieJarForUser(userId);
+      if (accountKey != null) {
+        CookieJar? cookieJar = accountKey.isEmpty
+            ? CookieManager.tempCookieJar
+            : CookieManager.getCookieJarForUser(accountKey);
 
         if (cookieJar != null) {
           cookies = await cookieJar.loadForRequest(uri);
@@ -30,15 +31,16 @@ class CookieInterceptor extends Interceptor {
           final cookieStr = cookies.map((c) => '${c.name}=${c.value}').join('; ');
           options.headers['Cookie'] = cookieStr;
 
-          final requestUser = userId == null
+          final requestUser = accountKey.isEmpty
               ? null
-              : AccountManager.getAccountById(userId);
+              : AccountManager.getAccountByKey(accountKey);
           final rain = requestUser?.isRainClassroom ??
               PlatformManager().isRainClassroom;
           if (rain) {
             final cookieMap = Map.fromEntries(cookies.map((c) => MapEntry(c.name, c.value)));
             options.headers['x-csrftoken'] = cookieMap['csrftoken'];
-            options.headers['x-uid'] = userId;
+            // x-uid 必须是真实 uid，不能带平台前缀
+            options.headers['x-uid'] = requestUser?.uid ?? accountKey;
             options.headers['sessionid'] = cookieMap['sessionid'];
           }
         }
@@ -112,8 +114,8 @@ class CookieManager {
       accounts.map((user) async {
         try {
           final cookieJar = CookieJar();
-          _userCookieJars[user.uid] = cookieJar;
-          await _loadCookiesForUser(user.uid, cookieJar);
+          _userCookieJars[user.requestKey] = cookieJar;
+          await _loadCookiesForUser(user.requestKey, cookieJar, user);
         } catch (e) {
           logger.e('预加载账号 ${user.uid} 的 CookieJar 失败：$e');
         }
@@ -168,9 +170,12 @@ class CookieManager {
   }
 
   /// 加载用户的 Cookie
-  static Future<void> _loadCookiesForUser(String userId, CookieJar cookieJar) async {
-    final uri = domainUriFor(AccountManager.getAccountById(userId));
-    final String? cookiesJson = StorageManager.prefs.getString('cookies_$userId');
+  static Future<void> _loadCookiesForUser(
+      String accountKey, CookieJar cookieJar, User user) async {
+    final uri = domainUriFor(user);
+    // 旧版本按纯 uid 存，第一次读不到新键时迁移
+    var cookiesJson = StorageManager.prefs.getString('cookies_$accountKey');
+    cookiesJson ??= StorageManager.prefs.getString('cookies_${user.uid}');
     if (cookiesJson == null) return;
 
     try {
@@ -193,13 +198,15 @@ class CookieManager {
   }
 
   /// 将 CookieJar 保存到存储
-  static Future<void> _saveCookiesToStorage(String userId, CookieJar jar) async {
-    final uri = domainUriFor(AccountManager.getAccountById(userId));
-    await _saveCookiesToStorageWithUri(userId, jar, uri);
+  static Future<void> _saveCookiesToStorage(
+      String accountKey, CookieJar jar) async {
+    final account = AccountManager.getAccountByKey(accountKey);
+    final uri = domainUriFor(account);
+    await _saveCookiesToStorageWithUri(accountKey, jar, uri);
   }
 
   static Future<void> _saveCookiesToStorageWithUri(
-      String userId, CookieJar jar, Uri uri) async {
+      String accountKey, CookieJar jar, Uri uri) async {
     final cookies = await jar.loadForRequest(uri);
     final List<Map<String, dynamic>> cookiesData = [];
     for (var cookie in cookies) {
@@ -213,13 +220,14 @@ class CookieManager {
       });
     }
 
-    await StorageManager.prefs.setString('cookies_$userId', json.encode(cookiesData));
+    await StorageManager.prefs.setString(
+        'cookies_$accountKey', json.encode(cookiesData));
   }
 
   /// 清除指定用户的所有 Cookie
-  static Future<void> clearCookiesForUser(String userId) async {
-    _userCookieJars.remove(userId);
-    await StorageManager.prefs.remove('cookies_$userId');
+  static Future<void> clearCookiesForUser(String accountKey) async {
+    _userCookieJars.remove(accountKey);
+    await StorageManager.prefs.remove('cookies_$accountKey');
   }
 
   /// 登录过程中的临时 Cookie 域。
@@ -232,7 +240,7 @@ class CookieManager {
       : Uri.parse('https://.chaoxing.com');
 
   /// 临时Cookie保存到账号
-  static Future<void> saveTempCookies(String userId) async {
+  static Future<void> saveTempCookies(String accountKey) async {
     final uri = loginDomainUri;
     final tempCookies = await _tempCookieJar.loadForRequest(uri);
     if (tempCookies.isEmpty) return;
@@ -240,8 +248,8 @@ class CookieManager {
     final newCookieJar = CookieJar();
     await newCookieJar.saveFromResponse(uri, tempCookies);
 
-    _userCookieJars[userId] = newCookieJar;
-    await _saveCookiesToStorageWithUri(userId, newCookieJar, uri);
+    _userCookieJars[accountKey] = newCookieJar;
+    await _saveCookiesToStorageWithUri(accountKey, newCookieJar, uri);
     await _tempCookieJar.deleteAll();
   }
 }

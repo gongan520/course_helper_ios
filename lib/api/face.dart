@@ -17,7 +17,7 @@ class FaceApi extends Api {
     final enc = EncryptionUtil.md5Hash((user?.uid ?? '') + Constant.getFaceSalt);
     final url = 'https://passport2-api.chaoxing.com/api/getUserFaceid?enc=$enc';
 
-    final response = await ApiService.sendRequest(url, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, userId: user?.requestKey);
     if (response == null) return null;
 
     final data = response.data;
@@ -34,7 +34,7 @@ class FaceApi extends Api {
         final imageResponse = await ApiService.sendRequest(
             imageUrl,
             responseType: ResponseType.bytes,
-            userId: user?.uid
+            userId: user?.requestKey
         );
 
         // 写入临时文件
@@ -84,7 +84,7 @@ class FaceApi extends Api {
       "faceResult": jsonEncode(faceResult)
     };
 
-    final response = await ApiService.sendRequest(url, params: params, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, params: params, userId: user?.requestKey);
     if (response == null) return null;
 
     final data = response.data;

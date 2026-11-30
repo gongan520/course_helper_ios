@@ -286,6 +286,7 @@ class ApiService {
   static User? _userFor(String? userId) {
     if (userId == null) return AccountManager.currentUser;
     if (userId.isEmpty) return null;
+    if (userId.contains(':')) return AccountManager.getAccountByKey(userId);
     return AccountManager.getAccountById(userId);
   }
 
@@ -333,7 +334,12 @@ class ApiService {
         headers: mergedHeaders,
         responseType: responseType,
         receiveTimeout: Duration(seconds: receiveTimeoutSeconds ?? 10),
-        extra: {'userId': userId ?? AccountManager.currentSessionId}
+        // Cookie 按「平台:uid」分桶，避免两个平台 uid 相同时串用登录态
+        extra: {
+          'userId': requestUser?.requestKey ??
+              userId ??
+              AccountManager.currentSessionId
+        }
       );
 
       var response = await _dio.request(finalUrl, queryParameters: params, data: body, options: options);

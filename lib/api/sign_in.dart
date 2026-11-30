@@ -100,7 +100,7 @@ class SignInApi extends Api {
       params: params,
       body: formData,
       responseType: ResponseType.plain,
-      userId: user?.uid
+      userId: user?.requestKey
     );
     return response?.data;
   }
@@ -152,7 +152,7 @@ class SignInApi extends Api {
       formData['locationResult'] = location.toResultJson();
     }
 
-    final response = await ApiService.sendRequest(_signUrl, method: 'POST', body: formData, responseType: ResponseType.plain, userId: user?.uid);
+    final response = await ApiService.sendRequest(_signUrl, method: 'POST', body: formData, responseType: ResponseType.plain, userId: user?.requestKey);
     return response?.data;
   }
 
@@ -197,7 +197,7 @@ class SignInApi extends Api {
     final location = Location(user: user, address: address, latitude: latitude, longitude: longitude);
     formData['locationResult'] = location.toResultJson();
 
-    final response = await ApiService.sendRequest(_signUrl, method: 'POST', body: formData, responseType: ResponseType.plain, userId: user?.uid);
+    final response = await ApiService.sendRequest(_signUrl, method: 'POST', body: formData, responseType: ResponseType.plain, userId: user?.requestKey);
     return response?.data;
   }
 
@@ -262,7 +262,7 @@ class SignInApi extends Api {
       formData['faceEnc'] = faceEnc;
     }
 
-    final response = await ApiService.sendRequest(_signUrl, method: 'POST', body: formData, responseType: ResponseType.plain, userId: user?.uid);
+    final response = await ApiService.sendRequest(_signUrl, method: 'POST', body: formData, responseType: ResponseType.plain, userId: user?.requestKey);
     return response?.data;
   }
 
@@ -311,7 +311,7 @@ class SignInApi extends Api {
       params.addAll(locationParams);
     }
 
-    final response = await ApiService.sendRequest(url, params: params, responseType: ResponseType.plain, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, params: params, responseType: ResponseType.plain, userId: user?.requestKey);
     return response?.data;
   }
 
@@ -371,7 +371,7 @@ class SignInApi extends Api {
       params['objectId'] = targetUserData['title'].toString();
     }
 
-    final response = await ApiService.sendRequest(url, params: params, responseType: ResponseType.plain, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, params: params, responseType: ResponseType.plain, userId: user?.requestKey);
     return response?.data;
   }
 

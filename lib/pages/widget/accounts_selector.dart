@@ -70,7 +70,8 @@ class AccountsSelectorState extends State<AccountsSelector> {
   void _loadAccounts() {
     try {
       // 获取所有账号
-      _allAccounts = AccountManager.allAccounts;
+      // 这套选择器只服务学习通活动页，雨课堂账号不参与
+      _allAccounts = AccountManager.accountsOf(false);
       
       // 使用外部传入的初始选中状态，否则默认全选
       if (widget.initialSelected != null) {

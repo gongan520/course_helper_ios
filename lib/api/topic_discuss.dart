@@ -14,7 +14,7 @@ class TopicDiscussApi extends Api {
       'topicId': topicId
     };
 
-    final response = await ApiService.sendRequest(url, method: 'POST', params: params, body: formData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'POST', params: params, body: formData, userId: user?.requestKey);
     return response?.data;
   }
 
@@ -32,7 +32,7 @@ class TopicDiscussApi extends Api {
       // 'uuid': '',
       'order': '0'
     };
-    final response = await ApiService.sendRequest(url, method:'POST', params: params, body: formData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method:'POST', params: params, body: formData, userId: user?.requestKey);
     return response?.data;
   }
 
@@ -51,7 +51,7 @@ class TopicDiscussApi extends Api {
       'content': message
     };
 
-    final response = await ApiService.sendRequest(url, method:'POST', params: params, body: formData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method:'POST', params: params, body: formData, userId: user?.requestKey);
     return response?.data;
     // {"result":0,"errorMsg":"该话题至少回复10字"}
   }

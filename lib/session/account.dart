@@ -162,6 +162,18 @@ class AccountManager {
     return _currentSessionId != null && _currentSessionId!.isNotEmpty;
   }
 
+  /// 根据「平台:uid」键获取账户（双平台唯一）
+  static User? getAccountByKey(String key) {
+    final index = key.indexOf(':');
+    if (index <= 0) return getAccountById(key);
+    final platform = key.substring(0, index);
+    final uid = key.substring(index + 1);
+    for (final acc in _accounts) {
+      if (acc.uid == uid && acc.platform == platform) return acc;
+    }
+    return null;
+  }
+
   /// 根据ID获取账户（同步，使用缓存）
   ///
   /// 双平台合并后 uid 理论上可能重复：优先返回「当前浏览账号」同平台的，
@@ -189,7 +201,7 @@ class AccountManager {
         (acc) => acc.uid == user.uid && acc.platform == user.platform);
 
     // 将临时Cookie迁移到该账号
-    await CookieManager.saveTempCookies(user.uid);
+    await CookieManager.saveTempCookies(user.requestKey);
 
     if (index != -1) {
       _accounts[index] = user;
@@ -210,14 +222,17 @@ class AccountManager {
 
   /// 批量删除账户
   static Future<void> removeAccounts(List<String> userIds) async {
+    final removed = _accounts
+        .where((acc) => userIds.contains(acc.uid))
+        .toList();
     _accounts.removeWhere((acc) => userIds.contains(acc.uid));
     await _removeFromStorage(userIds);
 
-    for (var uid in userIds) {
-      if (uid == currentSessionId) {
-        setCurrentSession(null);
+    for (final account in removed) {
+      if (account.uid == currentSessionId) {
+        await setCurrentSession(null);
       }
-      await CookieManager.clearCookiesForUser(uid);
+      await CookieManager.clearCookiesForUser(account.requestKey);
     }
   }
 

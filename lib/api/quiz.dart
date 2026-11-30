@@ -37,7 +37,7 @@ class QuizApi extends Api {
         params: params,
         headers: headers,
         body: answer,
-        userId: user?.uid
+        userId: user?.requestKey
     );
     // {"result":1,"msg":"success","data":null,"errorMsg":null}
     return response?.data;
@@ -84,7 +84,7 @@ class QuizApi extends Api {
       // 'answer': answer,
       'option': answer
     };
-    final response = await ApiService.sendRequest(url, method: 'POST', body: formData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'POST', body: formData, userId: user?.requestKey);
     return response?.data;
   }
 
@@ -100,7 +100,7 @@ class QuizApi extends Api {
         formData += '&answer${entry.key}=$answer';
       }
     }
-    final response = await ApiService.sendRequest(url, method: 'POST', body: formData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'POST', body: formData, userId: user?.requestKey);
     return response?.data;
   }
 }

@@ -660,7 +660,7 @@ class AutoSignService {
     for (final user in accounts) {
       final api = RCCourseApi(user);
       // 获取该账号正在上课的课程
-      final onLesson = await RCCourseApi.getOnLesson(userId: user.uid);
+      final onLesson = await RCCourseApi.getOnLesson(userId: user.requestKey);
       if (onLesson == null || onLesson.isEmpty) continue;
 
       // 课程归属的权威数据源：该账号自己选修的课程 ID 集合（learning_list）。
@@ -668,7 +668,7 @@ class AutoSignService {
       // 字段匹配不上返回空列表），一旦失效 canVerifyOwnership 就变 false，
       // 校验被跳过 → 该账号把 getOnLesson 返回的所有课（含被误拉进别人教室的脏课）
       // 全部签一遍，即「多账号同一时段把所有课都签上」的根因。
-      final ownCourseIds = await RCCourseApi.getOwnCourseIds(userId: user.uid);
+      final ownCourseIds = await RCCourseApi.getOwnCourseIds(userId: user.requestKey);
 
       // 拿不到权威课程列表时，无法确认每节课是否属于该账号。
       // 此时**跳过该账号本轮的自动签到**，宁可少签，也绝不串签别人课。
@@ -1128,7 +1128,7 @@ class AutoSignService {
     for (final user in manualAccounts) {
       List<dynamic>? onLesson;
       try {
-        onLesson = await RCCourseApi.getOnLesson(userId: user.uid);
+        onLesson = await RCCourseApi.getOnLesson(userId: user.requestKey);
       } catch (e) {
         logger.w('手动检测：拉取 ${user.name} 上课列表失败: $e');
         continue;
@@ -1141,7 +1141,7 @@ class AutoSignService {
           cachedAt == null || DateTime.now().difference(cachedAt) > _courseCacheTtl;
       if (ownCourseIds == null || expired) {
         try {
-          ownCourseIds = await RCCourseApi.getOwnCourseIds(userId: user.uid);
+          ownCourseIds = await RCCourseApi.getOwnCourseIds(userId: user.requestKey);
           if (ownCourseIds != null && ownCourseIds.isNotEmpty) {
             _courseCache[user.uid] = ownCourseIds;
             _courseCacheAt[user.uid] = DateTime.now();
@@ -1354,7 +1354,7 @@ class AutoSignService {
 
     // 按账号遍历：每个托管账号各自拉取课程与活动，避免只签当前会话账号
     for (final user in accounts) {
-      final courseList = await CXCourseApi.getCoursesList(userId: user.uid);
+      final courseList = await CXCourseApi.getCoursesList(userId: user.requestKey);
       if (courseList == null || courseList.isEmpty) continue;
 
       final api = CXCourseApi(user);
@@ -1438,7 +1438,7 @@ class AutoSignService {
       // 查询各账号签到状态，仅对明确「未签到」(status == 0) 的账号签到，避免重复签到
       final needSign = <User>[];
       for (final user in accounts) {
-        final attendInfo = await SignInApi.getAttendInfoWeb(active.id, userId: user.uid);
+        final attendInfo = await SignInApi.getAttendInfoWeb(active.id, userId: user.requestKey);
         final status = attendInfo?['status'];
         if (status == 0) {
           // 明确未签到
@@ -1567,7 +1567,7 @@ class AutoSignService {
         if (addr == null || la == null || ln == null) {
           try {
             final info =
-                await ActiveApi.getActiveInfoWeb(active.id, userId: user.uid);
+                await ActiveApi.getActiveInfoWeb(active.id, userId: user.requestKey);
             final place = info?['locationText']?.toString().trim() ?? '';
             if (place.isNotEmpty) {
               final coord = await geocodePlace(place);

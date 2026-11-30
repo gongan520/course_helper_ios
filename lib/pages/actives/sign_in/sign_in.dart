@@ -621,8 +621,9 @@ class SignInPageState extends State<SignInPage> {
 
   /// 其他所有账号的签到状态
   Future<void> _checkOtherAccountsStatus() async {
+    // 学习通签到页只处理学习通账号，雨课堂账号不参与，避免串账号
     final otherAccounts = AccountManager.allAccounts
-        .where((user) => user != _currentUser)
+        .where((user) => user != _currentUser && user.isChaoxing)
         .toList();
     if (otherAccounts.isEmpty) return;
 
@@ -633,7 +634,7 @@ class SignInPageState extends State<SignInPage> {
 
     final results = await ApiService.sendForEachUser<Map<String, dynamic>>(
       otherAccounts,
-      (user) => SignInApi.getAttendInfoWeb(widget.active.id, userId: user.uid),
+      (user) => SignInApi.getAttendInfoWeb(widget.active.id, userId: user.requestKey),
     );
 
     for (int i = 0; i < otherAccounts.length; i++) {

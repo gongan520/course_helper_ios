@@ -78,4 +78,8 @@ class User {
 
   bool get isChaoxing => platform == 'chaoxing';
   bool get isRainClassroom => platform == 'rainClassroom';
+
+  /// 平台内唯一标识。两个平台的 uid 可能重复，内部一律用它做键，
+  /// 请求层再拆回真实 uid，保证账号之间不串。
+  String get requestKey => '$platform:$uid';
 }

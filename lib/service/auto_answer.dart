@@ -139,7 +139,7 @@ class AutoAnswerEngine {
       for (final user in accounts) {
         List<dynamic>? onLesson;
         try {
-          onLesson = await RCCourseApi.getOnLesson(userId: user.uid);
+          onLesson = await RCCourseApi.getOnLesson(userId: user.requestKey);
         } catch (e) {
           logger.w('后台答题：拉取 ${user.name} 的上课列表失败: $e');
           continue;
@@ -161,7 +161,7 @@ class AutoAnswerEngine {
             cachedAt == null || DateTime.now().difference(cachedAt) > _courseCacheTtl;
         if (ownCourseIds == null || expired) {
           try {
-            ownCourseIds = await RCCourseApi.getOwnCourseIds(userId: user.uid);
+            ownCourseIds = await RCCourseApi.getOwnCourseIds(userId: user.requestKey);
             if (ownCourseIds != null && ownCourseIds.isNotEmpty) {
               _courseCache[user.uid] = ownCourseIds;
               _courseCacheAt[user.uid] = DateTime.now();
@@ -484,7 +484,7 @@ class AutoAnswerEngine {
         return;
       }
 
-      final payload = await _buildAnswer(problem, uid: s.user.uid, deadline: deadline);
+      final payload = await _buildAnswer(problem, uid: s.user.requestKey, deadline: deadline);
       if (payload == null) {
         logger.w('后台答题：${s.user.name} 题目 $problemId AI 未生成答案');
         return;

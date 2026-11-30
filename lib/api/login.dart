@@ -100,7 +100,7 @@ class CXLoginApi extends Api {
     final formData = {'data': EncryptionUtil.rsaEncrypt(jsonEncode(deviceInfo), Constant.rsaKey)};
     // 加入HddInfo才能拿到ClientId
 
-    final response = await ApiService.sendRequest(url, method: "POST", body: formData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: "POST", body: formData, userId: user?.requestKey);
     if (response == null) return null;
 
     final result = response.data['result'];
@@ -229,7 +229,7 @@ class RCLoginApi extends Api {
   Future<User?> getUserInfo() async {
     final url = '/v/course_meta/user_info';
 
-    final response = await ApiService.sendRequest(url, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, userId: user?.requestKey);
     if (response == null) return null;
 
     final userProfile = response.data['data']['user_profile'];

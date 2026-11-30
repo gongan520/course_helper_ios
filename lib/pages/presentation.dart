@@ -162,7 +162,7 @@ class _PresentationPageState extends State<PresentationPage> {
     final result = <User>[];
     for (final user in AccountManager.allAccounts) {
       try {
-        final onLesson = await RCCourseApi.getOnLesson(userId: user.uid);
+        final onLesson = await RCCourseApi.getOnLesson(userId: user.requestKey);
         final has = onLesson?.any(
               (e) => e['lessonId']?.toString() == lessonId,
             ) ??

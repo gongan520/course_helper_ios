@@ -18,7 +18,7 @@ class EvaluateApi extends Api {
       'courseId': courseId
     };
 
-    final response = await ApiService.sendRequest(url, method: 'POST', body: formData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'POST', body: formData, userId: user?.requestKey);
     return response?.data['result'] == 1;
     // {"result": 1,"msg": "评分成功","data": {"activeId":},"errorMsg": null}
   }

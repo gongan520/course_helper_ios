@@ -47,7 +47,7 @@ class CXCourseApi extends Api {
       'fields': 'clazzid,popupagreement,personid,clazzname,createtime'
     };
 
-    final response = await ApiService.sendRequest(url, params: params, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, params: params, userId: user?.requestKey);
     if (response == null) return null;
 
     return response.data['data'][0]['createtime'];
@@ -66,7 +66,7 @@ class CXCourseApi extends Api {
     };
     params.addAll(EncryptionUtil.getEncParams(params));
 
-    final response = await ApiService.sendRequest(url, method: 'GET', params: params, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'GET', params: params, userId: user?.requestKey);
     return response?.data;
   }
 
@@ -93,7 +93,7 @@ class CXCourseApi extends Api {
       
     final results = await Future.wait([
       getTaskActivityList(courseId, classId, cpi, joinClassTime),
-      getTaskActivityListWeb(courseId, classId, userId: user?.uid),
+      getTaskActivityListWeb(courseId, classId, userId: user?.requestKey),
     ]);
       
     final taskData = results[0];
@@ -266,7 +266,7 @@ class RCCourseApi extends Api {
       // 现在签到前已经用 getOwnCourseIds 校验了课程归属，不属于自己的课根本不会走到这里。
       'joinIfNotIn': false
     };
-    final response = await ApiService.sendRequest(url, method: 'POST', body: jsonData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'POST', body: jsonData, userId: user?.requestKey);
     if (response == null) return null;
     
     final data = response.data;
@@ -284,7 +284,7 @@ class RCCourseApi extends Api {
   Future<int?> scan(String qrCodeUrl) async {
     final url = '/api/v3/app/scan';
     final jsonData = {'url': qrCodeUrl};
-    final response = await ApiService.sendRequest(url, method: 'POST', body: jsonData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'POST', body: jsonData, userId: user?.requestKey);
     if (response == null) return null;
     
     final data = response.data;
@@ -316,7 +316,7 @@ class RCCourseApi extends Api {
         final response = await ApiService.sendRequest(
           path,
           headers: _authHeaders,
-          userId: user?.uid,
+          userId: user?.requestKey,
         );
         final payload = _findQrPayload(response?.data);
         if (payload != null && payload.isNotEmpty) {
@@ -394,7 +394,7 @@ class RCCourseApi extends Api {
     final headers = token == null || token.isEmpty
         ? null
         : {'authorization': 'Bearer $token'};
-    final response = await ApiService.sendRequest(url, headers: headers, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, headers: headers, userId: user?.requestKey);
     if (response == null) return null;
 
     final body = response.data;
@@ -439,7 +439,7 @@ class RCCourseApi extends Api {
     if (session != null && session.isNotEmpty) {
       jsonData['session'] = session;
     }
-    final response = await ApiService.sendRequest(url, method: 'POST', headers: headers, body: jsonData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'POST', headers: headers, body: jsonData, userId: user?.requestKey);
     if (response == null) return null;
 
     return response.data;
@@ -451,7 +451,7 @@ class RCCourseApi extends Api {
       return null;
     }
     final headers = {'authorization': 'Bearer $bearerToken'};
-    final response = await ApiService.sendRequest(url, headers: headers, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, headers: headers, userId: user?.requestKey);
     return response?.data['data'];
   }
 
@@ -492,7 +492,7 @@ class RCCourseApi extends Api {
       jsonData['retry_times'] = null;
       jsonData = {'problems': [jsonData]};
     }
-    final response = await ApiService.sendRequest(url, method: 'POST', headers: headers, body: jsonData, userId: user?.uid);
+    final response = await ApiService.sendRequest(url, method: 'POST', headers: headers, body: jsonData, userId: user?.requestKey);
     return response?.data;
   }
 }

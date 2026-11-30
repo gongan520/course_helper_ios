@@ -55,7 +55,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final enabled = AiAnswerService().enabledAccounts;
-    final accounts = AccountManager.allAccounts;
+    // AI 答题只作用于雨课堂账号
+    final accounts = AccountManager.accountsOf(true);
 
     return Scaffold(
       appBar: AppBar(
