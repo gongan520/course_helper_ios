@@ -9,6 +9,7 @@ import '../models/presentation.dart';
 import '../models/user.dart';
 import '../platform.dart';
 import '../push/notification.dart';
+import '../session/account.dart';
 import '../utils/logger.dart';
 import 'ai_answer.dart';
 import 'auto_sign.dart';
