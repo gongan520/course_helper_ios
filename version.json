@@ -1,6 +1,6 @@
 {
-  "version": "1.6.9",
-  "release_notes": "1. 学习通改为独立 8 秒轮询，不再等主轮询的 30 秒，签到延迟压到 8 秒内\n2. 课程页新增「全部账号课程」，雨课堂和学习通所有账号的课程聚合在一页，带账号与平台标识\n3. 重新登录先尝试用现有 Cookie 静默恢复登录态，恢复成功就不需要验证码\n4. 账号失效改为连续两次刷新失败才标记，避免网络抖动误报\n5. 保留 1.6.8 的账号隔离、AI 按账号独立、账号级服务器等修复",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.9/CourseHelper_1.6.9_unsigned.ipa",
+  "version": "1.6.10",
+  "release_notes": "1. 修复登录后「获取用户信息失败」：登录成功换取的用户信息此前没有携带登录 Cookie，现在登录流程改为使用登录返回的 Cookie，密码/验证码/扫码登录恢复正常\n2. 登录失败时清空临时登录态，避免残留 Cookie 导致下一个账号被服务端误认为上一个账号\n3. 修复无账号时请求误发 x-uid 的问题",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.10/CourseHelper_1.6.10_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

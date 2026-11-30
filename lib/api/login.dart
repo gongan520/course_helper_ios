@@ -73,8 +73,9 @@ class CXLoginApi extends Api {
   /// 获取用户信息
   Future<User?> getUserInfo() async {
     final url = 'https://sso.chaoxing.com/apis/login/userLogin4Uname.do';
-    // POST https://sso.chaoxing.com/apis/login/userLogin.do?puid=&hddInfo=&len=
-    // 用于在每次进入应用时刷新账号 hddInfo和data一致
+    // 登录流程传入的是 User.empty（uid 为空）：登录 Cookie 在临时 Jar 里，
+    // 必须用空键走 tempCookieJar 才能带上登录态，否则裸发必然"获取用户信息失败"
+    final key = (user == null || user!.uid.isEmpty) ? '' : user!.requestKey;
 
     final deviceId = EncryptionUtil.getUniqueId();
     final deviceInfo = {
@@ -100,7 +101,7 @@ class CXLoginApi extends Api {
     final formData = {'data': EncryptionUtil.rsaEncrypt(jsonEncode(deviceInfo), Constant.rsaKey)};
     // 加入HddInfo才能拿到ClientId
 
-    final response = await ApiService.sendRequest(url, method: "POST", body: formData, userId: user?.requestKey);
+    final response = await ApiService.sendRequest(url, method: "POST", body: formData, userId: key);
     if (response == null) return null;
 
     final result = response.data['result'];
@@ -228,8 +229,11 @@ class RCLoginApi extends Api {
   /// 获取用户信息
   Future<User?> getUserInfo() async {
     final url = '/v/course_meta/user_info';
+    // 登录流程传入的是 User.empty（uid 为空）：登录 Cookie 在临时 Jar 里，
+    // 必须用空键走 tempCookieJar 才能带上登录态，否则裸发必然"获取用户信息失败"
+    final key = (user == null || user!.uid.isEmpty) ? '' : user!.requestKey;
 
-    final response = await ApiService.sendRequest(url, userId: user?.requestKey);
+    final response = await ApiService.sendRequest(url, userId: key);
     if (response == null) return null;
 
     final userProfile = response.data['data']['user_profile'];

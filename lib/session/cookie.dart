@@ -39,8 +39,12 @@ class CookieInterceptor extends Interceptor {
           if (rain) {
             final cookieMap = Map.fromEntries(cookies.map((c) => MapEntry(c.name, c.value)));
             options.headers['x-csrftoken'] = cookieMap['csrftoken'];
-            // x-uid 必须是真实 uid，不能带平台前缀
-            options.headers['x-uid'] = requestUser?.uid ?? accountKey;
+            // x-uid 必须是真实 uid，不能带平台前缀；
+            // 找不到账号（登录流程）时干脆不发，避免把「chaoxing:」这类键发出去
+            final uid = requestUser?.uid;
+            if (uid != null && uid.isNotEmpty) {
+              options.headers['x-uid'] = uid;
+            }
             options.headers['sessionid'] = cookieMap['sessionid'];
           }
         }
@@ -244,6 +248,14 @@ class CookieManager {
       ? Uri.parse(
           ApiService.serverBaseUrlMap[PlatformManager().currentServer]!)
       : Uri.parse('https://.chaoxing.com');
+
+  /// 清空登录过程中的临时 Cookie。
+  ///
+  /// 登录失败时也必须清：残留的上一账号 sessionid 会让下一次登录
+  /// 被服务端当成那个账号，造成串号。
+  static Future<void> clearTempCookies() async {
+    await _tempCookieJar.deleteAll();
+  }
 
   /// 临时Cookie保存到账号
   static Future<void> saveTempCookies(String accountKey) async {

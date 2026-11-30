@@ -6,6 +6,7 @@ import 'dart:async';
 import '../api/login.dart';
 import '../models/user.dart';
 import '../session/account.dart';
+import '../session/cookie.dart';
 import '../session/credential.dart';
 import '../utils/encrypt.dart';
 import '../platform.dart';
@@ -21,6 +22,9 @@ Future<bool> handleLoginSuccess(BuildContext context) async {
       user = await RCLoginApi(User.empty).getUserInfo();
     }
     if (user == null) {
+      // 登录态没能换出用户信息：清掉临时 Cookie，
+      // 否则残留的 sessionid 会让下一次登录被服务端当成上一个账号
+      await CookieManager.clearTempCookies();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('获取用户信息失败')),
@@ -47,6 +51,7 @@ Future<bool> handleLoginSuccess(BuildContext context) async {
     }
     return true;
   } catch (e) {
+    await CookieManager.clearTempCookies();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('登录处理失败')),
