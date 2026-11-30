@@ -12,7 +12,6 @@ import '../push/easemob.dart';
 import '../push/update.dart';
 import 'widget/avatar.dart';
 import 'login.dart';
-import 'auto_sign_settings.dart';
 
 class AccountsPage extends StatefulWidget {
   const AccountsPage({super.key});
@@ -480,6 +479,22 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     return groups;
   }
 
+  Future<void> _selectPlatform(String key) async {
+    if (key == 'chaoxing') {
+      await PlatformManager().setPlatform(PlatformType.chaoxing);
+    } else {
+      final server = RainClassroomServerType.values.firstWhere(
+        (e) => e.name == key,
+        orElse: () => RainClassroomServerType.yuketang,
+      );
+      await PlatformManager().setPlatform(PlatformType.rainClassroom);
+      await PlatformManager().setServer(server);
+    }
+    if (mounted) {
+      setState(() => _selectedPlatform = PlatformManager().currentPlatform);
+    }
+  }
+
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
@@ -493,149 +508,53 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
               onPressed: _deleteSelectedAccounts,
               tooltip: '删除选中账号',
             ),
-          if (_selectedPlatform == PlatformType.rainClassroom)
-            StatefulBuilder(
-              builder: (context, setState) {
-                // 服务器类型与颜色
-                const serverColors = {
-                  RainClassroomServerType.yuketang: Color(0xFF5096F5),
-                  RainClassroomServerType.pro: Color(0xFF7B3BB5),
-                  RainClassroomServerType.changjiang: Color(0xFFC21F30),
-                  RainClassroomServerType.huanghe: Color(0xFFB57232)
-                };
-                
-                final serverColor = serverColors[PlatformManager().currentServer];
-                return PopupMenuButton<RainClassroomServerType>(
-                  icon: Icon(Icons.dns, color: serverColor),
-                  tooltip: '切换服务器',
-                  onSelected: (RainClassroomServerType server) async {
-                    // 选服务器就意味着要用雨课堂登录：平台必须一起切，
-                    // 否则会继续用学习通的登录接口，雨课堂账号永远登不上。
-                    await PlatformManager().setPlatform(PlatformType.rainClassroom);
-                    await PlatformManager().setServer(server);
-                    if (mounted) setState(() {});
-                  },
-                  itemBuilder: (BuildContext context) => [
-                PopupMenuItem<RainClassroomServerType>(
-                  enabled: true,
-                  child: StatefulBuilder(
-                    builder: (BuildContext context, StateSetter setPopupState) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          RadioGroup<RainClassroomServerType>(
-                            groupValue: PlatformManager().currentServer,
-                            onChanged: (RainClassroomServerType? value) async {
-                              if (value != null) {
-                                await PlatformManager()
-                                    .setPlatform(PlatformType.rainClassroom);
-                                await PlatformManager().setServer(value);
-                                Navigator.pop(context);
-                                // 延迟执行以确保弹窗关闭后再刷新
-                                Future.microtask(() => setState(() {}));
-                              }
-                            },
-                            child: Column(
-                              children: [
-                                RadioListTile<RainClassroomServerType>(
-                                  title: const Text('雨课堂'),
-                                  value: RainClassroomServerType.yuketang,
-                                  dense: true
-                                ),
-                                RadioListTile<RainClassroomServerType>(
-                                  title: const Text('荷塘 · 雨课堂'),
-                                  value: RainClassroomServerType.pro,
-                                  dense: true
-                                ),
-                                RadioListTile<RainClassroomServerType>(
-                                  title: const Text('长江 · 雨课堂'),
-                                  value: RainClassroomServerType.changjiang,
-                                  dense: true
-                                ),
-                                RadioListTile<RainClassroomServerType>(
-                                  title: const Text('黄河 · 雨课堂'),
-                                  value: RainClassroomServerType.huanghe,
-                                  dense: true
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ],
-                );
-              },
-            ),
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_horiz),
-            onSelected: (String result) {
-              if (result == 'about') {
-                _showAboutDialog();
-              } else if (result == 'auto_sign') {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const AutoSignSettingsPage(),
-                  ),
+            icon: const Icon(Icons.tune),
+            tooltip: '平台与服务器',
+            onSelected: _selectPlatform,
+            itemBuilder: (BuildContext context) {
+              final rain = PlatformManager().currentPlatform ==
+                  PlatformType.rainClassroom;
+              final server = PlatformManager().currentServer;
+
+              Widget row(String label, bool checked) {
+                return Row(
+                  children: [
+                    Expanded(child: Text(label)),
+                    if (checked) const Icon(Icons.check, size: 16),
+                  ],
                 );
               }
-            },
-            itemBuilder: (BuildContext context) => [
-              // 平台切换菜单项
-              PopupMenuItem<String>(
-                enabled: true,
-                child: StatefulBuilder(
-                  builder: (BuildContext context, StateSetter setState) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        RadioGroup<PlatformType>(
-                          groupValue: _selectedPlatform,
-                          onChanged: (PlatformType? value) async {
-                            if (value != null) {
-                              setState(() {
-                                _selectedPlatform = value;
-                              });
-                              Navigator.pop(context);
-                              await PlatformManager().setPlatform(value);
-                            }
-                          },
-                          child: Column(
-                            children: [
-                              RadioListTile<PlatformType>(
-                                title: const Text('学习通'),
-                                value: PlatformType.chaoxing,
-                                dense: true,
-                              ),
-                              RadioListTile<PlatformType>(
-                                title: const Text('雨课堂'),
-                                value: PlatformType.rainClassroom,
-                                dense: true,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Divider(height: 1),
-                      ],
-                    );
-                  },
+
+              return [
+                PopupMenuItem<String>(
+                  value: 'chaoxing',
+                  child: row('学习通', !rain),
                 ),
-              ),
-              // 自动签到设置菜单项
-              const PopupMenuItem<String>(
-                value: 'auto_sign',
-                child: Row(children: [Text('自动签到设置')]),
-              ),
-              // 关于菜单项
-              const PopupMenuItem<String>(
-                value: 'about',
-                child: Row(children: [Text('关于')]),
-              ),
-            ],
-          )
+                const PopupMenuDivider(),
+                PopupMenuItem<String>(
+                  value: 'yuketang',
+                  child: row('雨课堂',
+                      rain && server == RainClassroomServerType.yuketang),
+                ),
+                PopupMenuItem<String>(
+                  value: 'pro',
+                  child: row('荷塘 · 雨课堂',
+                      rain && server == RainClassroomServerType.pro),
+                ),
+                PopupMenuItem<String>(
+                  value: 'changjiang',
+                  child: row('长江 · 雨课堂',
+                      rain && server == RainClassroomServerType.changjiang),
+                ),
+                PopupMenuItem<String>(
+                  value: 'huanghe',
+                  child: row('黄河 · 雨课堂',
+                      rain && server == RainClassroomServerType.huanghe),
+                ),
+              ];
+            },
+          ),
         ],
       ),
       body: _accounts.isEmpty

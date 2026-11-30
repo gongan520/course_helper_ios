@@ -1,6 +1,6 @@
 {
-  "version": "1.6.2",
-  "release_notes": "1. 修复雨课堂账号无法登录：登录请求的平台路由按全局平台判断，不再被当前学习通账号带偏\n2. 修复雨课堂登录后 Cookie 存错域导致登录状态保不住\n3. 选择雨课堂服务器（雨课堂/荷塘/长江/黄河）时自动切换平台到雨课堂\n4. 新增账号后账号页立即刷新，双平台并行不用退出重进\n5. 保留 1.6.1 的导航修复与 1.6.0 的双平台、签到中心、定位签到、50070 加固",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.2/CourseHelper_1.6.2_unsigned.ipa",
+  "version": "1.6.3",
+  "release_notes": "1. 账号页右上角去掉「自动签到设置」和「关于」，合成一个「平台与服务器」菜单（学习通 / 雨课堂 / 荷塘 / 长江 / 黄河）\n2. 设置页改成总览：通用（通知/灵动岛/检测间隔/自动定位）、AI 答题、平台、数据、关于\n3. 新增 AI 答题设置页：密钥、地址、模型、视觉模型、按账号开关\n4. 修复签到结果通知不弹：之前完全没读 notifyOnResult 开关\n5. 课程页空状态可下拉刷新，空列表不再卡住刷新手势\n6. 会话丢失但账号还在时自动选第一个账号，不再一直显示暂无内容",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.3/CourseHelper_1.6.3_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

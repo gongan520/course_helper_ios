@@ -1605,6 +1605,8 @@ class AutoSignService {
   }
 
   void _showNotification(String title, String body, {String? threadId}) {
+    // 通知开关关闭时不再弹任何签到通知
+    if (_initialized && !_config.notifyOnResult) return;
     try {
       NotificationService().show(
         title: title,

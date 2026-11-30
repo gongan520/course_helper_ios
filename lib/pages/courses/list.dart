@@ -302,6 +302,13 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
       _isLoading = true;
     });
 
+    // 会话丢了但账号还在：自动选第一个账号，避免一直显示“暂无内容”
+    if (!AccountManager.hasActiveSession() &&
+        AccountManager.allAccounts.isNotEmpty) {
+      await AccountManager.setCurrentSession(
+          AccountManager.allAccounts.first.uid);
+    }
+
     if (!AccountManager.hasActiveSession()) {
       setState(() {
         _courses = [];
@@ -876,29 +883,33 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : (_courses.isEmpty && headers.isEmpty)
-            ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _isRain ? '暂无正在上课的课程' : '暂无内容',
-                      style: const TextStyle(fontSize: 18, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: () => Navigator.pushNamed(
-                          context, '/accounts'),
-                      icon: const Icon(Icons.person_add_alt_1, size: 18),
-                      label: const Text('添加 / 管理账号'),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _openSignCenter,
-                      icon: const Icon(Icons.fact_check_outlined, size: 18),
-                      label: const Text('打开签到中心'),
-                    ),
-                  ],
-                ),
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(top: 120),
+                children: [
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _isRain ? '暂无正在上课的课程' : '暂无内容',
+                        style: const TextStyle(fontSize: 18, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: () =>
+                            Navigator.pushNamed(context, '/accounts'),
+                        icon: const Icon(Icons.person_add_alt_1, size: 18),
+                        label: const Text('添加 / 管理账号'),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _openSignCenter,
+                        icon: const Icon(Icons.fact_check_outlined, size: 18),
+                        label: const Text('打开签到中心'),
+                      ),
+                    ],
+                  ),
+                ],
               )
             : ListView.builder(
                 itemCount: courses.length + headers.length,

@@ -7,7 +7,7 @@ import 'package:flutter_baidu_mapapi_base/flutter_baidu_mapapi_base.dart';
 import 'package:flutter_bmflocation/flutter_bmflocation.dart';
 
 import './pages/accounts.dart';
-import './pages/auto_sign_settings.dart';
+import './pages/settings_page.dart';
 import './pages/courses/list.dart';
 import './pages/login.dart';
 import './pages/sign_center.dart';
@@ -193,7 +193,7 @@ class _MainPageState extends State<MainPage> {
     CoursesPage(key: coursesPageKey),
     const SignCenterPage(),
     const AccountsPage(),
-    const AutoSignSettingsPage(),
+    const SettingsPage(),
   ];
 
   @override
