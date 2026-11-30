@@ -1029,6 +1029,27 @@ class AutoSignService {
     if (status['signed'] == true) return _LocResult.done; // 已签到
     if (status['needLocationSignIn'] != true) return _LocResult.notNeeded; // 无需位置签到
 
+    // 资格接口明确说不能签（旁听身份不在签到名单、课堂限制等）：
+    // 提交也只会被拒，记下原因停止重试，避免反复失败刷屏
+    if (status['canSign'] == false) {
+      final reason = (status['reason'] ?? status['msg'] ?? '').toString().trim();
+      logger.w('雨课堂账号 ${user.name} 课程 $courseName 无定位签到资格: $reason');
+      _showNotification(
+          '雨课堂无法签到',
+          reason.isEmpty
+              ? '${user.name} 课程 $courseName 无签到资格'
+              : '${user.name} 课程 $courseName：$reason',
+          threadId: user.uid);
+      _recordSignHistory(
+        account: user.name,
+        platform: '雨课堂',
+        course: courseName,
+        signType: '位置签到',
+        result: reason.isEmpty ? '无签到资格' : '无资格：$reason',
+      );
+      return _LocResult.notNeeded;
+    }
+
     // session 可能是字符串 id，也可能是对象（{id:...} / {session:...}）
     final rawSession = status['session'];
     final session = rawSession is String
@@ -1131,13 +1152,16 @@ class AutoSignService {
       );
       return _LocResult.done;
     } else {
+      // 把服务端给的拒绝原因带进记录，签到中心能直接看到为什么失败
+      final msg =
+          (submit?['msg'] ?? submit?['data'] ?? '').toString().trim();
       logger.w('雨课堂账号 ${user.name} 课程 $courseName 位置签到失败: $submit');
       _recordSignHistory(
         account: user.name,
         platform: '雨课堂',
         course: courseName,
         signType: '位置签到',
-        result: '失败',
+        result: msg.isEmpty ? '失败' : '失败：$msg',
       );
       return _LocResult.retry;
     }
@@ -1205,6 +1229,11 @@ class AutoSignService {
 
         final key = '${user.requestKey}|$lessonId';
         if (status['signed'] == true || status['needLocationSignIn'] != true) {
+          if (_pendingLocationSigns.remove(key) != null) _bumpPendingRevision();
+          continue;
+        }
+        // 无签到资格（旁听不在名单等）：不进待签清单，点了也只会被拒
+        if (status['canSign'] == false) {
           if (_pendingLocationSigns.remove(key) != null) _bumpPendingRevision();
           continue;
         }
@@ -1338,14 +1367,17 @@ class AutoSignService {
     }
 
     logger.w('手动定位签到失败：${p.userName} · ${p.courseName} $resp');
+    final msg = (resp?['msg'] ?? resp?['data'] ?? '').toString().trim();
     _recordSignHistory(
       account: p.userName,
       platform: '雨课堂',
       course: p.courseName,
       signType: '位置签到',
-      result: '失败',
+      result: msg.isEmpty ? '失败' : '失败：$msg',
     );
-    return resp == null ? '网络请求失败' : '签到失败（${resp['code']}）';
+    return resp == null
+        ? '网络请求失败'
+        : (msg.isEmpty ? '签到失败（${resp['code']}）' : '签到失败：$msg');
   }
 
   /// 数值兼容：服务端可能给 int / double / 字符串

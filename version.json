@@ -1,6 +1,6 @@
 {
-  "version": "1.6.11",
-  "release_notes": "1. 修复登录成功后报「Initialization vector must be the same length as block size」且页面不跳转的问题：记住密码的本地加密密钥是 32 字节，此前被整段当作 AES-CBC 的 IV（必须 16 字节）导致加密抛错，现在改为取密钥前 16 字节\n2. 登录成功后即使记住凭据环节出现任何异常，也不再阻塞登录完成和页面跳转\n3. 此前用密码登录保存的凭据因该错误未能写入，修复后重新登录一次即可正常记住密码",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.11/CourseHelper_1.6.11_unsigned.ipa",
+  "version": "1.6.12",
+  "release_notes": "1. 定位签到新增资格预检：服务端明确返回无签到资格时（如旁听身份不在老师签到名单），不再盲目提交重试，直接记录原因并通知\n2. 位置签到失败时把服务端返回的拒绝原因写进签到记录，签到中心可直接看到失败原因，不再只显示笼统的「失败」\n3. 手动模式待签清单同样过滤无资格的课堂",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.12/CourseHelper_1.6.12_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
