@@ -484,12 +484,17 @@ class _LoginPageState extends State<LoginPage> {
             if (!result.containsKey('url')) {
               await _showSecurityVerificationDialog();
             }
-  
+
             final success = await handleLoginSuccess(context);
-            if (success) await _rememberCredential();
-            if (success && mounted) {
-              FocusScope.of(context).unfocus();
-              Navigator.pop(context, true);
+            // 记住凭据只是锦上添花，任何异常都不能挡住登录完成和页面跳转
+            if (success) {
+              try {
+                await _rememberCredential();
+              } catch (_) {}
+              if (mounted) {
+                FocusScope.of(context).unfocus();
+                Navigator.pop(context, true);
+              }
             }
           } else {
             String errorMessage = result?['mes'] ?? '登录失败，请检查账号密码';
@@ -543,10 +548,15 @@ class _LoginPageState extends State<LoginPage> {
           if (result != null) {
             if (result['code'] == 0) {
               final success = await handleLoginSuccess(context);
-              if (success) await _rememberCredential();
-              if (success && mounted) {
-                FocusScope.of(context).unfocus();
-                Navigator.pop(context, true);
+              // 记住凭据只是锦上添花，任何异常都不能挡住登录完成和页面跳转
+              if (success) {
+                try {
+                  await _rememberCredential();
+                } catch (_) {}
+                if (mounted) {
+                  FocusScope.of(context).unfocus();
+                  Navigator.pop(context, true);
+                }
               }
               return;
             } else {

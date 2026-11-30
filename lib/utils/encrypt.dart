@@ -47,11 +47,23 @@ class Constant {
 }
 
 class EncryptionUtil {
+  /// 从密钥派生 16 字节 IV。
+  ///
+  /// 之前直接把整段密钥当 IV 用，超过 16 字节的密钥
+  /// （本地凭据存储是 32 字节）会抛
+  /// "Initialization vector must be the same length as block size"，
+  /// 导致记住密码失败、登录页无法跳转。
+  /// 取前 16 字节：16 字节密钥（学习通 web 登录协议）行为与原来完全一致。
+  static encrypt.IV _ivFromKey(String key) {
+    if (key.length >= 16) return encrypt.IV.fromUtf8(key.substring(0, 16));
+    return encrypt.IV.fromUtf8(key.padRight(16, '0'));
+  }
+
   /// AES CBC加密
   static String aesCbcEncrypt(String text, String key) {
     final keyObj = encrypt.Key.fromUtf8(key);
-    final iv = encrypt.IV.fromUtf8(key);
-    
+    final iv = _ivFromKey(key);
+
     final encrypter = encrypt.Encrypter(
       encrypt.AES(
         keyObj,
@@ -63,11 +75,11 @@ class EncryptionUtil {
     final encrypted = encrypter.encrypt(text, iv: iv);
     return encrypted.base64;
   }
-  
+
   /// AES CBC解密（与 aesCbcEncrypt 对应）
   static String aesCbcDecrypt(String cipherText, String key) {
     final keyObj = encrypt.Key.fromUtf8(key);
-    final iv = encrypt.IV.fromUtf8(key);
+    final iv = _ivFromKey(key);
 
     final encrypter = encrypt.Encrypter(
       encrypt.AES(

@@ -1,6 +1,6 @@
 {
-  "version": "1.6.10",
-  "release_notes": "1. 修复登录后「获取用户信息失败」：登录成功换取的用户信息此前没有携带登录 Cookie，现在登录流程改为使用登录返回的 Cookie，密码/验证码/扫码登录恢复正常\n2. 登录失败时清空临时登录态，避免残留 Cookie 导致下一个账号被服务端误认为上一个账号\n3. 修复无账号时请求误发 x-uid 的问题",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.10/CourseHelper_1.6.10_unsigned.ipa",
+  "version": "1.6.11",
+  "release_notes": "1. 修复登录成功后报「Initialization vector must be the same length as block size」且页面不跳转的问题：记住密码的本地加密密钥是 32 字节，此前被整段当作 AES-CBC 的 IV（必须 16 字节）导致加密抛错，现在改为取密钥前 16 字节\n2. 登录成功后即使记住凭据环节出现任何异常，也不再阻塞登录完成和页面跳转\n3. 此前用密码登录保存的凭据因该错误未能写入，修复后重新登录一次即可正常记住密码",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.11/CourseHelper_1.6.11_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
