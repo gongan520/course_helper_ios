@@ -57,4 +57,21 @@ class NotificationService {
       ),
     );
   }
+
+  /// 设置页打开「签到结果通知」时发一条示例通知。
+  /// 收不到就说明系统通知权限被拒，用户当场能发现，而不是等真签到时才发现。
+  Future<void> showTest() {
+    return show(
+      title: '签到结果通知已开启',
+      body: '之后签到成功或失败都会在这里提醒',
+      androidDetails: const AndroidNotificationDetails(
+        'auto_sign_channel',
+        '自动签到',
+        channelDescription: '自动签到结果通知',
+        importance: Importance.high,
+        priority: Priority.high,
+        visibility: NotificationVisibility.public,
+      ),
+    );
+  }
 }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../utils/storage.dart';
 
 /// 单条签到历史记录
@@ -7,7 +9,8 @@ class SignHistoryRecord {
   final DateTime time;
   final String accountName; // 账号名
   final String platform; // 平台显示名（学习通 / 雨课堂）
-  final String target; // 课程 / 活动名称
+  final String target; // 课程 · 签到类型
+  final String result; // 结果描述：成功 / 失败：<原因> / 待扫码 / 需手动签到
   final bool success; // 是否签到成功
 
   SignHistoryRecord({
@@ -15,16 +18,22 @@ class SignHistoryRecord {
     required this.accountName,
     required this.platform,
     required this.target,
-    required this.success,
-  });
+    this.result = '',
+    bool? success,
+  }) : success = success ?? (result == '成功');
 
   factory SignHistoryRecord.fromJson(Map<String, dynamic> json) {
+    final result = json['result']?.toString() ?? '';
     return SignHistoryRecord(
-      time: DateTime.fromMillisecondsSinceEpoch(json['time'] ?? 0),
+      time: DateTime.fromMillisecondsSinceEpoch(
+        (json['time'] as num?)?.toInt() ?? 0,
+      ),
       accountName: json['accountName']?.toString() ?? '',
       platform: json['platform']?.toString() ?? '',
       target: json['target']?.toString() ?? '',
-      success: json['success'] ?? true,
+      result: result,
+      // 旧数据没有 result 字段，只能退回 success
+      success: json['success'] as bool? ?? (result == '成功'),
     );
   }
 
@@ -33,8 +42,12 @@ class SignHistoryRecord {
         'accountName': accountName,
         'platform': platform,
         'target': target,
+        'result': result,
         'success': success,
       };
+
+  /// 结果不适合用绿色对勾展示（待扫码、需手动）时，UI 用中性色
+  bool get isPending => result.contains('待扫码') || result.contains('需手动');
 }
 
 /// 签到历史记录存储（持久化到本地）
@@ -45,6 +58,9 @@ class SignHistoryStore {
 
   static const _key = 'auto_sign_history';
   static const _maxEntries = 50;
+
+  /// 记录写入/清空时自增，页面监听它自动刷新
+  final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   List<SignHistoryRecord> _records = [];
   bool _loaded = false;
@@ -81,6 +97,7 @@ class SignHistoryStore {
       _records = _records.sublist(0, _maxEntries);
     }
     await _save();
+    _bump();
   }
 
   /// 清空所有记录
@@ -88,6 +105,11 @@ class SignHistoryStore {
     await _ensureLoaded();
     _records.clear();
     await _save();
+    _bump();
+  }
+
+  void _bump() {
+    revision.value = revision.value + 1;
   }
 
   Future<void> _save() async {

@@ -208,6 +208,26 @@ class PendingManualSign {
   });
 }
 
+/// 学习通里无法自动完成的签到（二维码 / 手势 / 签到码），
+/// 需要用户到 App 内手工完成，签到中心负责展示。
+class PendingChaoxingManual {
+  final String activeId;
+  final String courseName;
+  final String activeName;
+  final String signTypeLabel;
+  final List<String> accountNames;
+  final DateTime detectedAt;
+
+  PendingChaoxingManual({
+    required this.activeId,
+    required this.courseName,
+    required this.activeName,
+    required this.signTypeLabel,
+    required this.accountNames,
+    required this.detectedAt,
+  });
+}
+
 /// 手动模式下「已自动准备好坐标、等用户点一下」的定位签到。
 class PendingLocationSign {
   final String uid;
@@ -348,18 +368,26 @@ class AutoSignService {
   Map<String, PendingManualSign> get pendingManualSigns =>
       Map.unmodifiable(_pendingManualSigns);
 
-  // 学习通待手动签到清单：无法自动签到的活动 id（二维码/手势/签到码）
-  final Set<String> _pendingChaoxingManualIds = {};
+  // 学习通待手动签到清单：无法自动签到的活动（二维码/手势/签到码）
+  final Map<String, PendingChaoxingManual> _pendingChaoxingManualSigns = {};
+
+  /// 待手动活动的完整信息，签到中心用来渲染卡片
+  Map<String, PendingChaoxingManual> get pendingChaoxingManualSigns =>
+      Map.unmodifiable(_pendingChaoxingManualSigns);
+
   Set<String> get pendingChaoxingManualIds =>
-      Set.unmodifiable(_pendingChaoxingManualIds);
+      Set.unmodifiable(_pendingChaoxingManualSigns.keys);
 
   /// 学习通活动是否在待手动清单中
   bool isChaoxingManualPending(String activeId) =>
-      _pendingChaoxingManualIds.contains(activeId);
+      _pendingChaoxingManualSigns.containsKey(activeId);
 
   /// 手动签到完成后，从待手动清单移除
-  void markChaoxingManuallySigned(String activeId) =>
-      _pendingChaoxingManualIds.remove(activeId);
+  void markChaoxingManuallySigned(String activeId) {
+    if (_pendingChaoxingManualSigns.remove(activeId) != null) {
+      _bumpPendingRevision();
+    }
+  }
 
   // 手动模式的雨课堂定位签到：已自动解析好坐标，等用户点一下
   final Map<String, PendingLocationSign> _pendingLocationSigns = {};
@@ -378,6 +406,10 @@ class AutoSignService {
 
   /// 待签列表变化时自增，UI 用它触发重绘
   final ValueNotifier<int> pendingLocationRevision = ValueNotifier<int>(0);
+
+  /// 失败通知冷却：key = requestKey|lessonId（学习通为 uid|activeId）。
+  /// 托管会持续重试同一节课，不冷却会每轮弹一次通知。
+  final Map<String, DateTime> _failNotifyAt = {};
 
   void _bumpPendingRevision() {
     try {
@@ -829,6 +861,12 @@ class AutoSignService {
               // 失败（如签到尚未开始）：不标记已处理，下一轮继续重试，
               // 保证老师中途发起的签到能被后续轮询捕获
               logger.w('雨课堂账号 ${user.name} 课程 $courseName 签到返回码: $result');
+              _notifySignFailure(
+                '${user.requestKey}|$lessonId',
+                '雨课堂签到失败',
+                '${user.name} 课程 $courseName 签到未成功（返回码 $result）',
+                threadId: user.uid,
+              );
               _recordSignHistory(
                 account: user.name,
                 platform: '雨课堂',
@@ -1064,7 +1102,10 @@ class AutoSignService {
     if (status['needLocationSignIn'] != true) return _LocResult.notNeeded; // 无需位置签到
 
     // 资格接口明确说不能签（旁听身份不在签到名单、课堂限制等）：
-    // 提交也只会被拒，记下原因停止重试，避免反复失败刷屏
+    // 提交也只会被拒，记下原因停止重试，避免反复失败刷屏。
+    // 必须返回 done 而不是 notNeeded：notNeeded 的语义是「普通签到成功了」，
+    // 调用点会再记一条「成功」并弹「签到成功」通知——旁听课就成了
+    // 一条失败 + 一条成功的双记录，通知也是错的。
     if (status['canSign'] == false) {
       final reason = (status['reason'] ?? status['msg'] ?? '').toString().trim();
       logger.w('雨课堂账号 ${user.name} 课程 $courseName 无定位签到资格: $reason');
@@ -1081,7 +1122,7 @@ class AutoSignService {
         signType: '位置签到',
         result: reason.isEmpty ? '无签到资格' : '无资格：$reason',
       );
-      return _LocResult.notNeeded;
+      return _LocResult.done;
     }
 
     // session 可能是字符串 id，也可能是对象（{id:...} / {session:...}）
@@ -1190,6 +1231,14 @@ class AutoSignService {
       final msg =
           (submit?['msg'] ?? submit?['data'] ?? '').toString().trim();
       logger.w('雨课堂账号 ${user.name} 课程 $courseName 位置签到失败: $submit');
+      _notifySignFailure(
+        '${user.requestKey}|$lessonId',
+        '雨课堂签到失败',
+        msg.isEmpty
+            ? '${user.name} 课程 $courseName 位置签到被拒绝'
+            : '${user.name} 课程 $courseName 位置签到失败：$msg',
+        threadId: user.uid,
+      );
       _recordSignHistory(
         account: user.name,
         platform: '雨课堂',
@@ -1585,6 +1634,7 @@ class AutoSignService {
 
   /// 学习通：轮询活动列表，对托管/定时账号自动签到
   Future<void> _pollChaoxing({required bool scheduledOnly}) async {
+    _pruneChaoxingManualPending();
     final accounts = _accountsForPoll(scheduledOnly: scheduledOnly)
         .where((u) => !u.isRainClassroom)
         .toList();
@@ -1620,6 +1670,23 @@ class AutoSignService {
         }
       }
     }
+  }
+
+  /// 学习通待手动条目超过 30 分钟自动清理：
+  /// 签到活动早已结束，留在清单里只会让用户以为还能签。
+  void _pruneChaoxingManualPending() {
+    if (_pendingChaoxingManualSigns.isEmpty) return;
+    final now = DateTime.now();
+    final stale = _pendingChaoxingManualSigns.entries
+        .where((e) =>
+            now.difference(e.value.detectedAt) > const Duration(minutes: 30))
+        .map((e) => e.key)
+        .toList();
+    if (stale.isEmpty) return;
+    for (final k in stale) {
+      _pendingChaoxingManualSigns.remove(k);
+    }
+    _bumpPendingRevision();
   }
 
   /// 执行学习通单个签到活动的自动签到
@@ -1701,10 +1768,18 @@ class AutoSignService {
       if (signType == SignType.qrCode ||
           signType == SignType.pattern ||
           signType == SignType.code) {
-        _pendingChaoxingManualIds.add(active.id);
         final label = _signTypeLabel(signType);
         final courseLabel = courseName ?? active.name;
         final names = needSign.map((u) => u.name).join('、');
+        _pendingChaoxingManualSigns[active.id] = PendingChaoxingManual(
+          activeId: active.id,
+          courseName: courseLabel,
+          activeName: active.name,
+          signTypeLabel: label,
+          accountNames: needSign.map((u) => u.name).toList(),
+          detectedAt: DateTime.now(),
+        );
+        _bumpPendingRevision();
         logger.w('活动「${active.name}」为$label，无法自动签到，'
             '已加入待手动签到清单（待签账号：$names）');
         for (final user in needSign) {
@@ -1727,12 +1802,16 @@ class AutoSignService {
 
       // 针对不同签到类型执行
       final courseLabel = courseName ?? active.name;
+      var allSigned = true;
       for (final user in needSign) {
         final result = await _signForType(
           signType, user, active, courseId, classId, location, imageObjectIds);
         if (result == 'success') {
           logger.i('账号 ${user.name} 自动签到成功: ${active.name}');
-          _showNotification('自动签到成功', '${user.name} 已签到 ${active.name}', threadId: user.uid);
+          // 标题统一带平台前缀，和雨课堂通知保持一致
+          _showNotification(
+              '学习通签到成功', '${user.name} 已签到 ${active.name}',
+              threadId: user.uid);
           _recordSignHistory(
             account: user.name,
             platform: '学习通',
@@ -1741,16 +1820,27 @@ class AutoSignService {
             result: '成功',
           );
         } else {
+          allSigned = false;
           logger.w('账号 ${user.name} 自动签到结果: $result');
+          _notifySignFailure(
+            '${user.requestKey}|${active.id}',
+            '学习通签到失败',
+            '${user.name} 课程 $courseLabel 签到未成功'
+                '${(result == null || result.isEmpty) ? '' : '：$result'}',
+            threadId: user.uid,
+          );
           _recordSignHistory(
             account: user.name,
             platform: '学习通',
             course: courseLabel,
             signType: _signTypeLabel(signType),
-            result: result ?? '失败',
+            result: (result == null || result.isEmpty) ? '失败' : result,
           );
         }
       }
+
+      // 全部签上了：从待手动清单摘掉（可能之前是二维码，后来老师改成了普通签到）
+      if (allSigned) markChaoxingManuallySigned(active.id);
 
       _processedIds.add(dedupKey);
     } catch (e, st) {
@@ -1842,6 +1932,30 @@ class AutoSignService {
     }
   }
 
+  /// 签到失败通知（带冷却）。
+  ///
+  /// 以前失败只写日志和记录，一条通知都没有——用户以为「通知坏了」，
+  /// 或者根本没发现签到没成功。
+  void _notifySignFailure(
+    String key,
+    String title,
+    String body, {
+    String? threadId,
+  }) {
+    final now = DateTime.now();
+    final last = _failNotifyAt[key];
+    if (last != null && now.difference(last) < const Duration(minutes: 10)) {
+      return;
+    }
+    _failNotifyAt[key] = now;
+    // 通知列表只留最近 200 条 key，避免长期运行无限增长
+    if (_failNotifyAt.length > 200) {
+      final cutoff = now.subtract(const Duration(hours: 6));
+      _failNotifyAt.removeWhere((_, t) => t.isBefore(cutoff));
+    }
+    _showNotification(title, body, threadId: threadId);
+  }
+
   void _showNotification(String title, String body, {String? threadId}) {
     // 通知开关关闭时不再弹任何签到通知
     if (_initialized && !_config.notifyOnResult) return;
@@ -1921,6 +2035,9 @@ class AutoSignService {
       accountName: account,
       platform: platform,
       target: '$course · $signType',
+      // result 必须落到记录里：失败原因（旁听无资格、返回码、服务端 msg）
+      // 是签到中心唯一能看到的信息来源
+      result: result,
       success: result == '成功',
     )));
   }

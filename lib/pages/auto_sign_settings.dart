@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/user.dart';
+import '../push/notification.dart';
 import '../service/ai_answer.dart';
 import '../service/auto_answer.dart';
 import '../service/auto_sign.dart';
@@ -51,6 +52,8 @@ class _AutoSignSettingsPageState extends State<AutoSignSettingsPage> {
         TextEditingController(text: aiConfig.visionModel);
     _aiEnabledMap = AiAnswerService().enabledAccounts;
     _liveActivityEnabled = LiveActivity().isEnabled;
+    // 停留在本页时后台也可能签到，记录变了要能立刻看到
+    SignHistoryStore().revision.addListener(_onHistoryChanged);
     _loadHistory();
     if (_liveActivityEnabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _refreshLiveStatus());
@@ -119,11 +122,16 @@ class _AutoSignSettingsPageState extends State<AutoSignSettingsPage> {
 
   @override
   void dispose() {
+    SignHistoryStore().revision.removeListener(_onHistoryChanged);
     _aiApiKeyController.dispose();
     _aiBaseUrlController.dispose();
     _aiModelController.dispose();
     _aiVisionModelController.dispose();
     super.dispose();
+  }
+
+  void _onHistoryChanged() {
+    _loadHistory();
   }
 
   Future<void> _loadHistory() async {
@@ -764,11 +772,14 @@ class _AutoSignSettingsPageState extends State<AutoSignSettingsPage> {
           SwitchListTile(
             secondary: const Icon(Icons.notifications_outlined),
             title: const Text('签到结果通知'),
-            subtitle: const Text('签到成功或失败时弹出系统通知'),
+            subtitle: Text(_config.notifyOnResult
+                ? '签到成功或失败时弹出系统通知'
+                : '已关闭，签到结果不再提醒'),
             value: _config.notifyOnResult,
             onChanged: (v) {
               setState(() => _config.notifyOnResult = v);
               AutoSignService().updateConfig(_config);
+              if (v) NotificationService().showTest();
             },
           ),
           const Divider(height: 1),
@@ -922,11 +933,20 @@ class _AutoSignSettingsPageState extends State<AutoSignSettingsPage> {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
-        '${record.platform} · ${_formatTime(record.time)}',
+        // 失败原因（无资格、返回码、服务端 msg）直接显示，不再只留一个红叉
+        (record.result.isEmpty || record.result == '成功')
+            ? '${record.platform} · ${_formatTime(record.time)}'
+            : '${record.platform} · ${record.result} · ${_formatTime(record.time)}',
         style: TextStyle(
           fontSize: 12,
-          color: Theme.of(context).colorScheme.outline,
+          color: record.success
+              ? Theme.of(context).colorScheme.outline
+              : (record.isPending
+                  ? const Color(0xFFB8860B)
+                  : failColor),
         ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }

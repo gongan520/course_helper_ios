@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../platform.dart';
+import '../push/notification.dart';
 import '../push/update.dart';
 import '../service/ai_answer.dart';
 import '../service/auto_sign.dart';
@@ -160,11 +161,15 @@ class _SettingsPageState extends State<SettingsPage> {
           _group('通用', [
             SwitchListTile(
               title: const Text('签到结果通知'),
-              subtitle: const Text('签到成功或失败时弹系统通知'),
+              subtitle: Text(_config.notifyOnResult
+                  ? '签到成功或失败时弹系统通知'
+                  : '已关闭，签到结果不再提醒'),
               value: _config.notifyOnResult,
               onChanged: (v) {
                 setState(() => _config.notifyOnResult = v);
                 _saveConfig();
+                // 打开时发一条示例，顺手验证系统通知权限
+                if (v) NotificationService().showTest();
               },
             ),
             SwitchListTile(

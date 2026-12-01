@@ -40,6 +40,9 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     super.initState();
     _loadAccounts();
 
+    // 后台签到成功后「今日签到」计数要跟着变，否则卡片上的数字一直是旧的
+    SignHistoryStore().revision.addListener(_onHistoryChanged);
+
     // 监听账户变更事件
     _accountChangeSubscription =
         AccountChangeNotifier().accountChanges.listen((_) {
@@ -56,8 +59,13 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     });
   }
 
+  void _onHistoryChanged() {
+    if (mounted) _loadAccounts();
+  }
+
   @override
   void dispose() {
+    SignHistoryStore().revision.removeListener(_onHistoryChanged);
     _accountChangeSubscription?.cancel();
     super.dispose();
   }
@@ -72,7 +80,10 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
         if (r.time.year == now.year &&
             r.time.month == now.month &&
             r.time.day == now.day) {
-          counts[r.accountName] = (counts[r.accountName] ?? 0) + 1;
+          // 键带平台：两个平台的同名账号不能互相计数
+          final plat = r.platform == '学习通' ? 'chaoxing' : 'rainClassroom';
+          final k = '$plat|${r.accountName}';
+          counts[k] = (counts[k] ?? 0) + 1;
         }
       }
     } catch (_) {}
@@ -316,7 +327,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     final cfg = AutoSignService().config;
     final mode = cfg.modeOf(user.requestKey);
     final aiOn = AiAnswerService().isEnabledFor(user.requestKey);
-    final today = _todayCounts[user.name] ?? 0;
+    final today = _todayCounts['${user.platform}|${user.name}'] ?? 0;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),

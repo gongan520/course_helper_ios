@@ -5,6 +5,7 @@ import '../service/auto_sign.dart';
 import '../service/sign_history.dart';
 import '../session/account.dart';
 import '../utils/logger.dart';
+import '../utils/tab_navigator.dart';
 import 'widget/scan.dart';
 
 /// 签到中心：把雨课堂待签的定位签到、动态二维码，以及最近的签到记录集中在一页。
@@ -25,17 +26,25 @@ class _SignCenterPageState extends State<SignCenterPage> {
   void initState() {
     super.initState();
     AutoSignService().pendingLocationRevision.addListener(_onPendingChanged);
+    // 后台自动签到会把记录直接写进存储，页面常驻在 IndexedStack 里不会重建，
+    // 必须监听存储变更才能看到新的签到结果
+    SignHistoryStore().revision.addListener(_onHistoryChanged);
     _loadHistory();
   }
 
   @override
   void dispose() {
     AutoSignService().pendingLocationRevision.removeListener(_onPendingChanged);
+    SignHistoryStore().revision.removeListener(_onHistoryChanged);
     super.dispose();
   }
 
   void _onPendingChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onHistoryChanged() {
+    _loadHistory();
   }
 
   Future<void> _loadHistory() async {
@@ -110,9 +119,12 @@ class _SignCenterPageState extends State<SignCenterPage> {
     final pendingLocations = AutoSignService().pendingLocationSigns.values.toList();
     final pendingNormals = AutoSignService().pendingNormalSigns.values.toList();
     final pendingQrs = AutoSignService().pendingQrSigns.values.toList();
+    final pendingChaoxing =
+        AutoSignService().pendingChaoxingManualSigns.values.toList();
     final hasPending = pendingLocations.isNotEmpty ||
         pendingNormals.isNotEmpty ||
-        pendingQrs.isNotEmpty;
+        pendingQrs.isNotEmpty ||
+        pendingChaoxing.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -154,6 +166,12 @@ class _SignCenterPageState extends State<SignCenterPage> {
           if (pendingQrs.isNotEmpty) ...[
             _sectionTitle('待处理 · 动态二维码', scheme),
             for (final p in pendingQrs) _buildQrCard(p, scheme),
+            const SizedBox(height: 8),
+          ],
+          if (pendingChaoxing.isNotEmpty) ...[
+            _sectionTitle('待处理 · 学习通', scheme),
+            for (final p in pendingChaoxing)
+              _buildChaoxingCard(p, scheme),
             const SizedBox(height: 8),
           ],
           if (_history.isNotEmpty) ...[
@@ -388,15 +406,78 @@ class _SignCenterPageState extends State<SignCenterPage> {
     );
   }
 
+  Widget _buildChaoxingCard(PendingChaoxingManual p, ColorScheme scheme) {
+    final accounts = p.accountNames.join('、');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _platformBadge(false, scheme),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    p.courseName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${p.signTypeLabel} · 待签：$accounts',
+              style: TextStyle(fontSize: 12, color: scheme.outline),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              p.activeName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: scheme.outline),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton(
+                onPressed: () => mainTabNotifier.value = 0,
+                child: const Text('去课程页'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildHistoryRow(SignHistoryRecord r, ColorScheme scheme) {
+    final Color iconColor = r.success
+        ? Colors.green
+        : (r.isPending ? const Color(0xFFB8860B) : scheme.error);
+    final IconData icon = r.success
+        ? Icons.check_circle_outline
+        : (r.isPending ? Icons.schedule : Icons.error_outline);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            r.success ? Icons.check_circle_outline : Icons.error_outline,
-            size: 16,
-            color: r.success ? Colors.green : scheme.error,
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 16, color: iconColor),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -413,11 +494,23 @@ class _SignCenterPageState extends State<SignCenterPage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                // 失败原因 / 待扫码 / 需手动：以前只写进存储不显示，等于白记
+                if (r.result.isNotEmpty && r.result != '成功')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      r.result,
+                      style: TextStyle(fontSize: 11, color: iconColor),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           Text(
-            _hhmm(r.time),
+            _timeLabel(r.time),
             style: TextStyle(fontSize: 11, color: scheme.outline),
           ),
         ],
@@ -425,6 +518,16 @@ class _SignCenterPageState extends State<SignCenterPage> {
     );
   }
 
-  static String _hhmm(DateTime d) =>
-      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  /// 今天只显示时分，更早的带上日期，跨天记录才分得清
+  static String _timeLabel(DateTime d) {
+    final now = DateTime.now();
+    final hm = '${d.hour.toString().padLeft(2, '0')}:'
+        '${d.minute.toString().padLeft(2, '0')}';
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(d.year, d.month, d.day);
+    if (day == today) return hm;
+    if (today.difference(day).inDays == 1) return '昨天 $hm';
+    return '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')} $hm';
+  }
 }
