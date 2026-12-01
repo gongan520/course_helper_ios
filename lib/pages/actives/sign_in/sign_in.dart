@@ -10,6 +10,7 @@ import '../../../../setting/course_setting.dart';
 import '../../../models/user.dart';
 import '../../../models/active.dart';
 import '../../../models/course.dart';
+import '../../../service/sign_history.dart';
 import '../../../session/account.dart';
 import '../../../utils/logger.dart';
 import '../../../utils/geocode.dart';
@@ -684,8 +685,15 @@ class SignInPageState extends State<SignInPage> {
         await _handleSignResult(resignResult, user);
       }
     } else if (result == 'success') {
-      // 签到成功
+      // 签到成功：落记录，否则账号页「今日签到」和签到中心永远是 0
       setUserStatus(user.uid, AccountStatus.completed);
+      recordSignResult(
+        accountName: user.name,
+        rainClassroom: false,
+        courseName: widget.active.name,
+        signType: _signTypeText(widget.active.signType),
+        result: '成功',
+      );
     } else if (result == 'success2') {
       setUserStatus(user.uid, AccountStatus.error, message: '已过截止时间');
     } else if (result == '签到失败，请重新扫描。') {
@@ -712,6 +720,14 @@ class SignInPageState extends State<SignInPage> {
       _showErrorMessage('验证码处理失败: $e');
       return false; // 处理异常
     }
+  }
+
+  static String _signTypeText(SignType? type) {
+    if (type == SignType.qrCode) return '二维码签到';
+    if (type == SignType.pattern) return '手势签到';
+    if (type == SignType.location) return '位置签到';
+    if (type == SignType.code) return '签到码签到';
+    return '普通签到';
   }
 
   void _showSuccessMessage(String message) {

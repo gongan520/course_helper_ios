@@ -411,6 +411,10 @@ class AutoSignService {
   /// 托管会持续重试同一节课，不冷却会每轮弹一次通知。
   final Map<String, DateTime> _failNotifyAt = {};
 
+  /// 同一节课的失败只写一条记录。
+  /// 托管每轮都会重试，不去重的话签到中心会被同一条「失败」刷屏。
+  final Set<String> _failLogged = {};
+
   void _bumpPendingRevision() {
     try {
       pendingLocationRevision.value = pendingLocationRevision.value + 1;
@@ -703,8 +707,17 @@ class AutoSignService {
       await _scanManualLocationPending();
     } catch (e, st) {
       logger.e('轮询签到失败: $e\n$st');
+    } finally {
+      // 记录最后一次轮询时间，签到中心显示出来。
+      // 用户抱怨「一点反应没有」时，这一行能直接看出轮询到底有没有在跑。
+      _lastPollAt = DateTime.now();
+      _bumpPendingRevision();
     }
   }
+
+  /// 最近一次签到轮询完成的时间（签到中心用于显示「上次检查」）
+  DateTime? get lastPollAt => _lastPollAt;
+  DateTime? _lastPollAt;
 
   /// 是否有任何需要关注的账号（托管 / 定时 / 手动）
   bool get _hasAnyAccountToWatch =>
@@ -831,6 +844,7 @@ class AutoSignService {
             final loc = await _autoRainLocationCheckIn(
                 user, api, courseName, courseId, lessonId);
             if (loc == _LocResult.notNeeded) {
+              _failLogged.remove('${user.requestKey}|$lessonId');
               _recordSignHistory(
                 account: user.name,
                 platform: '雨课堂',
@@ -867,13 +881,15 @@ class AutoSignService {
                 '${user.name} 课程 $courseName 签到未成功（返回码 $result）',
                 threadId: user.uid,
               );
-              _recordSignHistory(
-                account: user.name,
-                platform: '雨课堂',
-                course: courseName,
-                signType: '普通签到',
-                result: '失败(返回码 $result)',
-              );
+              if (_failLogged.add('${user.requestKey}|$lessonId')) {
+                _recordSignHistory(
+                  account: user.name,
+                  platform: '雨课堂',
+                  course: courseName,
+                  signType: '普通签到',
+                  result: '失败(返回码 $result)',
+                );
+              }
             }
           }
         } finally {
@@ -1217,6 +1233,7 @@ class AutoSignService {
     if (submit != null && submit['code'] == 0) {
       logger.i('雨课堂账号 ${user.name} 课程 $courseName 位置签到成功'
           '（${point.lat.toStringAsFixed(6)},${point.lng.toStringAsFixed(6)}）');
+      _failLogged.remove('${user.requestKey}|$lessonId');
       _showNotification('雨课堂签到成功', '${user.name} 已签到 $courseName（位置）', threadId: user.uid);
       _recordSignHistory(
         account: user.name,
@@ -1239,13 +1256,15 @@ class AutoSignService {
             : '${user.name} 课程 $courseName 位置签到失败：$msg',
         threadId: user.uid,
       );
-      _recordSignHistory(
-        account: user.name,
-        platform: '雨课堂',
-        course: courseName,
-        signType: '位置签到',
-        result: msg.isEmpty ? '失败' : '失败：$msg',
-      );
+      if (_failLogged.add('${user.requestKey}|$lessonId')) {
+        _recordSignHistory(
+          account: user.name,
+          platform: '雨课堂',
+          course: courseName,
+          signType: '位置签到',
+          result: msg.isEmpty ? '失败' : '失败：$msg',
+        );
+      }
       return _LocResult.retry;
     }
   }
@@ -2030,16 +2049,15 @@ class AutoSignService {
     required String signType,
     required String result,
   }) {
-    unawaited(SignHistoryStore().add(SignHistoryRecord(
-      time: DateTime.now(),
+    // 统一走 recordSignResult：课堂页、签到页等其它入口写的是同一条链路，
+    // 记录格式和「今日签到」统计口径必须一致
+    recordSignResult(
       accountName: account,
-      platform: platform,
-      target: '$course · $signType',
-      // result 必须落到记录里：失败原因（旁听无资格、返回码、服务端 msg）
-      // 是签到中心唯一能看到的信息来源
+      rainClassroom: platform != '学习通',
+      courseName: course,
+      signType: signType,
       result: result,
-      success: result == '成功',
-    )));
+    );
   }
 }
 

@@ -31,6 +31,12 @@ const _baiduMapIosAk = 'ctB8LatQK24AeNLvBo2upeKtmTsYthdQ';
 // 全局Navigator Key,用于在无context时显示dialog
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
+/// 三个常驻页签的 key：IndexedStack 里的页面不会因切页签而重建，
+/// 切过去时必须主动调它们的 refresh()，否则看到的永远是上次打开时的数据。
+final GlobalKey signCenterPageKey = GlobalKey();
+final GlobalKey accountsPageKey = GlobalKey();
+final GlobalKey settingsPageKey = GlobalKey();
+
 Future<void> _initBaiduMapForIOS() async {
   if (!Platform.isIOS) return;
 
@@ -187,19 +193,20 @@ class MainPage extends StatefulWidget {
   State<MainPage> createState() => _MainPageState();
 }
 
-class _MainPageState extends State<MainPage> {
+class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   int _selectedIndex = 0;
 
   late final List<Widget> _pages = <Widget>[
     CoursesPage(key: coursesPageKey),
-    const SignCenterPage(),
-    const AccountsPage(),
-    const SettingsPage(),
+    SignCenterPage(key: signCenterPageKey),
+    AccountsPage(key: accountsPageKey),
+    SettingsPage(key: settingsPageKey),
   ];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 各页面入口（课程空状态按钮、签到记录入口等）通过全局控制器切页签
     mainTabNotifier.addListener(_onTabChanged);
     _selectedIndex = mainTabNotifier.value;
@@ -215,8 +222,17 @@ class _MainPageState extends State<MainPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     mainTabNotifier.removeListener(_onTabChanged);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从后台回来：后台期间可能签了一堆课，当前页签立刻刷新一遍
+    if (state == AppLifecycleState.resumed) {
+      _selectTab(_selectedIndex);
+    }
   }
 
   void _onTabChanged() => _selectTab(mainTabNotifier.value);
@@ -225,6 +241,18 @@ class _MainPageState extends State<MainPage> {
     if (!mounted) return;
     setState(() => _selectedIndex = index);
     (coursesPageKey.currentState as dynamic)?.onVisibilityChanged(index == 0);
+    // 常驻页面切过去时主动刷新一次；各页面内部还有 5 秒定时兜底
+    switch (index) {
+      case 1:
+        (signCenterPageKey.currentState as dynamic)?.refresh();
+        break;
+      case 2:
+        (accountsPageKey.currentState as dynamic)?.refresh();
+        break;
+      case 3:
+        (settingsPageKey.currentState as dynamic)?.refresh();
+        break;
+    }
   }
 
   @override

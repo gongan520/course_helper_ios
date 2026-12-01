@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../platform.dart';
 import '../push/notification.dart';
@@ -25,12 +28,60 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _liveEnabled = false;
   String _version = '';
 
+  /// 通知权限是否授予（null = 还在查）
+  bool? _notifyAllowed;
+  Timer? _refreshTimer;
+
+  /// 切到本页签时由 MainPage 调用
+  void refresh() {
+    if (mounted) setState(() {});
+    _checkNotifyPermission();
+  }
+
   @override
   void initState() {
     super.initState();
     _config = AutoSignService().config;
     _liveEnabled = LiveActivity().isEnabled;
     _loadVersion();
+    _checkNotifyPermission();
+    // 本页数据全是从单例现取的，但页面常驻 IndexedStack 不会自己重建，
+    // 不主动刷就会一直显示打开时的旧数据（AI 启用账号数就是典型）
+    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted) return;
+      // 重新绑定配置对象：updateConfig 会替换单例里的 config 引用，
+      // 本页若一直拿着旧对象，开关状态会和实际配置脱节
+      setState(() => _config = AutoSignService().config);
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  /// 系统通知权限：关着的话签到再成功也弹不出来，
+  /// 必须在界面上明说，否则用户只会觉得「通知功能坏了」
+  Future<void> _checkNotifyPermission() async {
+    bool allowed;
+    try {
+      final status = await Permission.notification.status;
+      allowed = status.isGranted;
+    } catch (_) {
+      allowed = false;
+    }
+    if (mounted && allowed != _notifyAllowed) {
+      setState(() => _notifyAllowed = allowed);
+    }
+  }
+
+  Future<void> _openNotificationSettings() async {
+    // iOS/Android 都能打开本应用的系统设置页
+    await openAppSettings();
+    // 从设置页回来再查一次
+    await Future.delayed(const Duration(milliseconds: 500));
+    await _checkNotifyPermission();
   }
 
   Future<void> _loadVersion() async {
@@ -172,6 +223,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (v) NotificationService().showTest();
               },
             ),
+            if (_config.notifyOnResult && _notifyAllowed == false)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.warning_amber_rounded,
+                    size: 20, color: scheme.error),
+                title: Text(
+                  '系统通知权限未开启',
+                  style: TextStyle(fontSize: 13, color: scheme.error),
+                ),
+                subtitle: const Text(
+                  '开关是开的，但系统不允许本应用发通知，签到了也不会弹。点这里去设置里打开。',
+                  style: TextStyle(fontSize: 11),
+                ),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: _openNotificationSettings,
+              ),
             SwitchListTile(
               title: const Text('灵动岛'),
               subtitle: Text(_liveEnabled ? '正在显示' : '后台挂机时显示状态'),

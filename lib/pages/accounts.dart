@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_speed_dial/flutter_speed_dial.dart';
 import 'dart:async';
@@ -35,6 +36,13 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
   Map<String, int> _todayCounts = {};
   bool _reloginShowPassword = false;
 
+  /// 后台签到、账号状态变化都不会通知页面，靠定时重读兜底。
+  /// 页面常驻在 IndexedStack 里，不主动刷就永远停在打开那一刻的数据。
+  Timer? _refreshTimer;
+
+  /// 切到本页签时由 MainPage 调用，立刻刷新一次
+  void refresh() => _loadAccounts();
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +65,12 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
         setState(() {});
       }
     });
+
+    // 5 秒重读一次账号与今日签到计数：账号在线状态、签到结果都是
+    // 后台线程改的，没有事件通知页面，只能定时兜底
+    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted) _loadAccounts();
+    });
   }
 
   void _onHistoryChanged() {
@@ -65,6 +79,7 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     SignHistoryStore().revision.removeListener(_onHistoryChanged);
     _accountChangeSubscription?.cancel();
     super.dispose();
@@ -89,8 +104,25 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
     } catch (_) {}
 
     if (!mounted) return;
+
+    // 定时兜底每 5 秒跑一次，数据没变就别 setState，
+    // 否则整页 11 张卡片被反复重建，看着会闪
+    final accounts = AccountManager.allAccounts;
+    final sameCounts = mapEquals(counts, _todayCounts);
+    final sameAccounts = accounts.length == _accounts.length &&
+        accounts.every((u) => _accounts.any((o) =>
+            o.uid == u.uid &&
+            o.platform == u.platform &&
+            o.status == u.status &&
+            o.name == u.name));
+    if (sameCounts &&
+        sameAccounts &&
+        _currentAccountId == AccountManager.currentSessionId) {
+      return;
+    }
+
     setState(() {
-      _accounts = AccountManager.allAccounts;
+      _accounts = accounts;
       _currentAccountId = AccountManager.currentSessionId;
       _todayCounts = counts;
     });

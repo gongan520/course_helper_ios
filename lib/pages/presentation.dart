@@ -22,6 +22,7 @@ import '../service/ai_answer.dart';
 import '../service/question_media.dart';
 import '../service/auto_answer.dart';
 import '../service/auto_sign.dart';
+import '../service/sign_history.dart';
 import '../utils/logger.dart';
 import '../utils/storage.dart';
 import '../utils/time.dart';
@@ -230,38 +231,68 @@ class _PresentationPageState extends State<PresentationPage> {
         },
       );
 
+      final signedUsers = <User>[];
       for (int i = 0; i < results.length; i++) {
         final result = results[i];
         final user = allAccounts[i];
-        
-        if (result != 0) {
-          if (result == 50070){
-            // 该课堂已开启动态二维码签到，请扫码签到进班
-            if (mounted) {
-              showDialog(
-                context: context,
-                builder: (BuildContext context) {
-                  return AlertDialog(
-                    content: const Text('请先扫描动态二维码'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('确定')
-                      ),
-                    ]
-                  );
-                },
-              );
-            }
-            return;
-          } else {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Uid${user.uid}签到错误：$result'))
-              );
-            }
+
+        if (result == 0) {
+          // 签成功必须落记录：以前这里什么都不做，用户从课程页进课堂
+          // 签了一堆课，账号页「今日签到」还是 0、签到中心一条记录都没有。
+          recordSignResult(
+            accountName: user.name,
+            rainClassroom: true,
+            courseName: widget.title,
+            signType: '普通签到',
+            result: '成功',
+          );
+          signedUsers.add(user);
+          continue;
+        }
+
+        if (result == 50070) {
+          // 该课堂已开启动态二维码签到，请扫码签到进班
+          if (mounted) {
+            showDialog(
+              context: context,
+              builder: (BuildContext context) {
+                return AlertDialog(
+                  content: const Text('请先扫描动态二维码'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('确定')
+                    ),
+                  ]
+                );
+              },
+            );
           }
-        } 
+          break;
+        }
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Uid${user.uid}签到错误：$result'))
+          );
+        }
+      }
+
+      // 一条汇总通知：课堂页可能同时给多个账号签到，逐个弹会刷屏
+      if (signedUsers.isNotEmpty) {
+        NotificationService().show(
+          title: '雨课堂签到成功',
+          body: '${signedUsers.map((u) => u.name).join('、')}'
+              ' 已签到 ${widget.title}',
+          androidDetails: const AndroidNotificationDetails(
+            'auto_sign_channel',
+            '自动签到',
+            channelDescription: '自动签到结果通知',
+            importance: Importance.high,
+            priority: Priority.high,
+            visibility: NotificationVisibility.public,
+          ),
+        );
       }
     }
   }
@@ -745,6 +776,13 @@ class _PresentationPageState extends State<PresentationPage> {
 
       if (submitResult != null && submitResult['code'] == 0) {
         signedCount++;
+        recordSignResult(
+          accountName: user.name,
+          rainClassroom: true,
+          courseName: widget.title,
+          signType: '位置签到',
+          result: '成功',
+        );
       }
     }
 

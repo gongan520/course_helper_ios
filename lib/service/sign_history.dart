@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -118,4 +119,27 @@ class SignHistoryStore {
       json.encode(_records.map((e) => e.toJson()).toList()),
     );
   }
+}
+
+/// 统一的签到记录入口。
+///
+/// 以前只有 AutoSignService 的自动签到链路会写记录，课堂页批量签到、
+/// 学习通签到页手动签到都不写——用户明明签了一堆课，账号页还是
+/// 「今日签到 0」、签到中心一条记录都没有。所有签到入口都必须走这里。
+void recordSignResult({
+  required String accountName,
+  required bool rainClassroom,
+  required String courseName,
+  required String signType,
+  required String result,
+}) {
+  final course = courseName.trim().isEmpty ? '课堂' : courseName.trim();
+  unawaited(SignHistoryStore().add(SignHistoryRecord(
+    time: DateTime.now(),
+    accountName: accountName,
+    platform: rainClassroom ? '雨课堂' : '学习通',
+    target: '$course · $signType',
+    result: result,
+    success: result == '成功',
+  )));
 }

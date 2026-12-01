@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/course.dart';
@@ -21,6 +23,10 @@ class SignCenterPage extends StatefulWidget {
 class _SignCenterPageState extends State<SignCenterPage> {
   List<SignHistoryRecord> _history = [];
   final Set<String> _busy = {};
+  Timer? _refreshTimer;
+
+  /// 切到本页签时由 MainPage 调用，立刻刷新一次
+  void refresh() => _loadHistory();
 
   @override
   void initState() {
@@ -30,10 +36,18 @@ class _SignCenterPageState extends State<SignCenterPage> {
     // 必须监听存储变更才能看到新的签到结果
     SignHistoryStore().revision.addListener(_onHistoryChanged);
     _loadHistory();
+    // 事件可能有遗漏（比如课堂页在别的入口签的），每 5 秒兜底重读。
+    // setState 保证待签卡片和顶部账号数也一起刷新。
+    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted) return;
+      setState(() {});
+      _loadHistory();
+    });
   }
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     AutoSignService().pendingLocationRevision.removeListener(_onPendingChanged);
     SignHistoryStore().revision.removeListener(_onHistoryChanged);
     super.dispose();
@@ -50,6 +64,22 @@ class _SignCenterPageState extends State<SignCenterPage> {
   Future<void> _loadHistory() async {
     final records = await SignHistoryStore().recent(limit: 12);
     if (!mounted) return;
+    // 5 秒定时兜底，数据没变不重建
+    if (records.length == _history.length) {
+      var same = true;
+      for (var i = 0; i < records.length; i++) {
+        final a = records[i];
+        final b = _history[i];
+        if (a.time != b.time ||
+            a.accountName != b.accountName ||
+            a.target != b.target ||
+            a.result != b.result) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
     setState(() => _history = records);
   }
 
@@ -186,22 +216,42 @@ class _SignCenterPageState extends State<SignCenterPage> {
   Widget _buildAccountSummary(ColorScheme scheme) {
     final rain = AccountManager.accountsOf(true).length;
     final cx = AccountManager.accountsOf(false).length;
+    final last = AutoSignService().lastPollAt;
+    final pollText = last == null
+        ? '还没检测过'
+        : '上次检查 ${_timeLabel(last)}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: scheme.secondaryContainer,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '双平台同时在线',
-            style: TextStyle(fontSize: 12, color: scheme.onSecondaryContainer),
+          Row(
+            children: [
+              Text(
+                '双平台同时在线',
+                style:
+                    TextStyle(fontSize: 12, color: scheme.onSecondaryContainer),
+              ),
+              const Spacer(),
+              Text(
+                '雨课堂 $rain · 学习通 $cx',
+                style:
+                    TextStyle(fontSize: 12, color: scheme.onSecondaryContainer),
+              ),
+            ],
           ),
-          const Spacer(),
+          const SizedBox(height: 4),
+          // 让用户能确认后台确实在检测，而不是「一点反应没有」
           Text(
-            '雨课堂 $rain · 学习通 $cx',
-            style: TextStyle(fontSize: 12, color: scheme.onSecondaryContainer),
+            pollText,
+            style: TextStyle(
+              fontSize: 11,
+              color: scheme.onSecondaryContainer,
+            ),
           ),
         ],
       ),
