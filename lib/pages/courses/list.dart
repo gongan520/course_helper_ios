@@ -8,6 +8,7 @@ import '../../platform.dart';
 import '../../api/course.dart';
 import '../../api/api_service.dart';
 import '../../service/auto_sign.dart';
+import '../../service/sign_history.dart';
 import '../../session/account.dart';
 import '../../models/course.dart';
 import '../../models/active.dart';
@@ -632,6 +633,14 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
       
       if (status == 0) {
         successCount++;
+        // 扫码签成功也要落记录，否则账号页今日签到和签到中心看不到
+        recordSignResult(
+          accountName: user.name,
+          rainClassroom: true,
+          courseName: '课堂',
+          signType: '二维码签到',
+          result: '成功',
+        );
       } else if (status == 51203) {
         failedAccounts.add('${user.name} (动态二维码过期)');
       } else {
