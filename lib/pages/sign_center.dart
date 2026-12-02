@@ -36,9 +36,9 @@ class _SignCenterPageState extends State<SignCenterPage> {
     // 必须监听存储变更才能看到新的签到结果
     SignHistoryStore().revision.addListener(_onHistoryChanged);
     _loadHistory();
-    // 事件可能有遗漏（比如课堂页在别的入口签的），每 5 秒兜底重读。
-    // setState 保证待签卡片和顶部账号数也一起刷新。
-    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    // 事件可能有遗漏（比如课堂页在别的入口签的），每秒兜底重读。
+    // 用户要的是「秒级」：签到完成最多 1 秒就要在页面上看到。
+    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
       _loadHistory();
@@ -218,8 +218,8 @@ class _SignCenterPageState extends State<SignCenterPage> {
     final cx = AccountManager.accountsOf(false).length;
     final last = AutoSignService().lastPollAt;
     final pollText = last == null
-        ? '还没检测过'
-        : '上次检查 ${_timeLabel(last)}';
+        ? '还没检测过（等待首次轮询）'
+        : '上次检查 ${_hhmmss(last)}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -579,5 +579,11 @@ class _SignCenterPageState extends State<SignCenterPage> {
     if (today.difference(day).inDays == 1) return '昨天 $hm';
     return '${d.month.toString().padLeft(2, '0')}-'
         '${d.day.toString().padLeft(2, '0')} $hm';
+  }
+
+  /// 精确到秒：「上次检查」要能看出轮询在跳，时分看不出来
+  static String _hhmmss(DateTime d) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
   }
 }

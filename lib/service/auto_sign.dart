@@ -94,7 +94,7 @@ class AutoSignConfig {
   bool autoLocationCheckIn;
 
   AutoSignConfig({
-    this.pollIntervalSeconds = 30,
+    this.pollIntervalSeconds = 10,
     Map<String, ScheduledAccountConfig>? scheduledAccounts,
     Map<String, String>? accountModes,
     this.notifyOnResult = true,
@@ -110,7 +110,7 @@ class AutoSignConfig {
     try {
       final map = json.decode(raw) as Map<String, dynamic>;
       return AutoSignConfig(
-        pollIntervalSeconds: map['pollIntervalSeconds'] ?? 30,
+        pollIntervalSeconds: map['pollIntervalSeconds'] ?? 10,
         scheduledAccounts: (map['scheduledAccounts'] as Map?)
                 ?.map((k, v) => MapEntry(
                     k.toString(),
@@ -1976,8 +1976,9 @@ class AutoSignService {
   }
 
   void _showNotification(String title, String body, {String? threadId}) {
-    // 通知开关关闭时不再弹任何签到通知
-    if (_initialized && !_config.notifyOnResult) return;
+    // 只看用户开关。以前还附带 `_initialized &&`，服务未初始化时
+    // 反而会绕过开关统一发出去，逻辑是反的。
+    if (!_config.notifyOnResult) return;
     try {
       NotificationService().show(
         title: title,

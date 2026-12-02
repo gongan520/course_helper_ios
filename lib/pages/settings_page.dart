@@ -46,12 +46,16 @@ class _SettingsPageState extends State<SettingsPage> {
     _loadVersion();
     _checkNotifyPermission();
     // 本页数据全是从单例现取的，但页面常驻 IndexedStack 不会自己重建，
-    // 不主动刷就会一直显示打开时的旧数据（AI 启用账号数就是典型）
-    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    // 不主动刷就会一直显示打开时的旧数据（AI 启用账号数就是典型）。
+    // 用 1 秒：用户要的是「秒级」，不能等 5 秒。
+    var tick = 0;
+    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       // 重新绑定配置对象：updateConfig 会替换单例里的 config 引用，
       // 本页若一直拿着旧对象，开关状态会和实际配置脱节
       setState(() => _config = AutoSignService().config);
+      // 权限状态不用每秒查，10 秒一次
+      if (++tick % 10 == 0) _checkNotifyPermission();
     });
   }
 
@@ -84,6 +88,23 @@ class _SettingsPageState extends State<SettingsPage> {
     await _checkNotifyPermission();
   }
 
+  /// 发一条测试通知，让用户当场判断通知到底通不通
+  Future<void> _sendTestNotification() async {
+    await _checkNotifyPermission();
+    await NotificationService().showTest();
+    if (!mounted) return;
+    final denied = _notifyAllowed == false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 4),
+        content: Text(denied
+            ? '系统通知权限没开，所以收不到。点上面的提示去设置里打开。'
+            : '已发送测试通知。没弹出来的话，去系统设置 → 通知 → 本应用，'
+                '确认「允许通知」和「横幅」都开着。'),
+      ),
+    );
+  }
+
   Future<void> _loadVersion() async {
     try {
       final info = await PackageInfo.fromPlatform();
@@ -97,7 +118,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _pickInterval() async {
-    final options = const [10, 30, 60, 120];
+    // 5 秒是实测可用的下限：再快容易被服务端限流
+    final options = const [5, 10, 30, 60, 120];
     final value = await showDialog<int>(
       context: context,
       builder: (context) => SimpleDialog(
@@ -223,21 +245,61 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (v) NotificationService().showTest();
               },
             ),
-            if (_config.notifyOnResult && _notifyAllowed == false)
-              ListTile(
-                dense: true,
-                leading: Icon(Icons.warning_amber_rounded,
-                    size: 20, color: scheme.error),
-                title: Text(
-                  '系统通知权限未开启',
-                  style: TextStyle(fontSize: 13, color: scheme.error),
+            // 权限状态必须明着写：开关开着但系统拦了通知，
+            // 用户只会以为「通知功能坏了」，永远查不到原因
+            ListTile(
+              dense: true,
+              leading: Icon(
+                _notifyAllowed == null
+                    ? Icons.help_outline
+                    : (_notifyAllowed!
+                        ? Icons.check_circle
+                        : Icons.error_outline),
+                size: 18,
+                color: _notifyAllowed == null
+                    ? scheme.outline
+                    : (_notifyAllowed! ? Colors.green : scheme.error),
+              ),
+              title: Text(
+                _notifyAllowed == null
+                    ? '正在检查系统通知权限…'
+                    : (_notifyAllowed!
+                        ? '系统通知权限已开启'
+                        : '系统通知权限未开启，点此去打开'),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _notifyAllowed == false ? scheme.error : scheme.outline,
                 ),
-                subtitle: const Text(
-                  '开关是开的，但系统不允许本应用发通知，签到了也不会弹。点这里去设置里打开。',
-                  style: TextStyle(fontSize: 11),
+              ),
+              trailing: TextButton(
+                onPressed: _sendTestNotification,
+                child: const Text('发测试通知', style: TextStyle(fontSize: 12)),
+              ),
+              onTap: _notifyAllowed == false ? _openNotificationSettings : null,
+            ),
+            // 发送日志：证明代码有没有走到发通知这一步。
+            // 有「已提交系统」但还是收不到 → 系统层问题（权限/横幅/专注模式）；
+            // 日志是空的 → 触发路径没执行。省得来回猜。
+            if (NotificationService().recentLog.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('最近通知发送记录',
+                        style: TextStyle(fontSize: 11, color: scheme.outline)),
+                    const SizedBox(height: 2),
+                    for (final line
+                        in NotificationService().recentLog.take(3))
+                      Text(
+                        line,
+                        style: TextStyle(
+                            fontSize: 11, color: scheme.outline),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
                 ),
-                trailing: const Icon(Icons.chevron_right, size: 18),
-                onTap: _openNotificationSettings,
               ),
             SwitchListTile(
               title: const Text('灵动岛'),

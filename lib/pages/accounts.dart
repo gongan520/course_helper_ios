@@ -66,9 +66,10 @@ class _AccountsPageState extends State<AccountsPage> with TickerProviderStateMix
       }
     });
 
-    // 5 秒重读一次账号与今日签到计数：账号在线状态、签到结果都是
-    // 后台线程改的，没有事件通知页面，只能定时兜底
-    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    // 每秒重读一次账号与今日签到计数：账号在线状态、签到结果都是
+    // 后台线程改的，没有事件通知页面，只能定时兜底。
+    // 数据没变时 _loadAccounts 内部会直接 return，不会反复重建卡片。
+    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) _loadAccounts();
     });
   }
