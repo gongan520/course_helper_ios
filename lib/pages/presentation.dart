@@ -280,10 +280,10 @@ class _PresentationPageState extends State<PresentationPage> {
 
       // 一条汇总通知：课堂页可能同时给多个账号签到，逐个弹会刷屏
       if (signedUsers.isNotEmpty) {
+        final names = signedUsers.map((u) => u.name).join('、');
         NotificationService().show(
           title: '雨课堂签到成功',
-          body: '${signedUsers.map((u) => u.name).join('、')}'
-              ' 已签到 ${widget.title}',
+          body: '$names 已签到 ${widget.title}',
           androidDetails: const AndroidNotificationDetails(
             'auto_sign_channel',
             '自动签到',
@@ -293,6 +293,15 @@ class _PresentationPageState extends State<PresentationPage> {
             visibility: NotificationVisibility.public,
           ),
         );
+        // 界面上也明说一句：系统通知可能被环信代理吞掉
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 4),
+              content: Text('$names 已签到 ${widget.title}'),
+            ),
+          );
+        }
       }
     }
   }

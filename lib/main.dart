@@ -70,9 +70,12 @@ void main() async {
 
   await CookieManager.initialize();
 
-  await NotificationService().initialize();
-
+  // 顺序很关键：环信 SDK 在 init 时会注册自己的通知代理，
+  // 如果放在通知插件之后初始化，本地通知的代理会被它覆盖，
+  // 导致 App 在前台时签到通知弹不出来。所以环信先，通知插件后。
   await EasemobIM().initialize();
+
+  await NotificationService().initialize();
 
   // 灵动岛开关状态与原生回调必须在 AutoSignService 之前就绪：
   // AutoSignService.initialize() 内部会立刻尝试显示灵动岛，
@@ -147,6 +150,7 @@ class MyApp extends StatelessWidget {
 
         return MaterialApp(
           navigatorKey: navigatorKey,
+          scaffoldMessengerKey: rootMessengerKey,
           title: 'JUST DO IT',
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [

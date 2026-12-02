@@ -18,6 +18,7 @@ import '../utils/logger.dart';
 import '../utils/geocode.dart';
 import '../utils/storage.dart';
 import '../platform.dart';
+import '../utils/tab_navigator.dart';
 import 'live_activity.dart';
 import 'ai_answer.dart';
 import 'sign_history.dart';
@@ -1979,6 +1980,11 @@ class AutoSignService {
     // 只看用户开关。以前还附带 `_initialized &&`，服务未初始化时
     // 反而会绕过开关统一发出去，逻辑是反的。
     if (!_config.notifyOnResult) return;
+
+    // 界面内也提示一次：环信 SDK 会注册自己的通知代理，
+    // App 在前台时本地通知有可能被它吞掉，这是最后一道保险。
+    _showInAppBanner(title, body);
+
     try {
       NotificationService().show(
         title: title,
@@ -2035,6 +2041,30 @@ class AutoSignService {
       logger.e('通知失败: $e');
     }
   }
+
+  /// 界面内提示：App 在前台时至少能看到「签到了」。
+  /// 批量签到时会有多条，只保留最新一条，避免排队几十秒。
+  void _showInAppBanner(String title, String body) {
+    final messenger = rootMessengerKey.currentState;
+    if (messenger == null) return;
+    final now = DateTime.now();
+    if (_lastBannerAt != null &&
+        now.difference(_lastBannerAt!) < const Duration(milliseconds: 800)) {
+      return;
+    }
+    _lastBannerAt = now;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 4),
+      content: Text(
+        '$title · $body',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+    ));
+  }
+
+  DateTime? _lastBannerAt;
 
   /// 从通知 body 里提取账号名（body 形如「张三 已签到 计算机网络技术A」）。
   String _extractAccountName(String body) {
