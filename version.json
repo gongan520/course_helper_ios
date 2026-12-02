@@ -1,6 +1,6 @@
 {
-  "version": "1.6.18",
+  "version": "1.6.19",
   "release_notes": "1. 修通知不弹的关键原因：环信 SDK 初始化时会注册自己的通知代理，把本地通知的代理覆盖了，导致 App 在前台时签到通知弹不出来。现在改为环信先初始化、通知插件后初始化\n2. 界面兜底提示：签到成功/失败时，App 在前台会直接在界面弹一条提示，不再只依赖系统通知\n3. 签到中心 1 秒级刷新：「上次检查」精确到秒；账号页「今日签到」同样 1 秒刷新\n4. 轮询默认间隔 30 秒改为 10 秒，设置里新增 5 秒选项\n5. 通知诊断：设置页显示系统通知权限状态、可发测试通知、显示最近发送记录，能直接分清是代码没执行还是系统拦截",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.18/CourseHelper_1.6.18_unsigned.ipa",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.19/CourseHelper_1.6.19_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

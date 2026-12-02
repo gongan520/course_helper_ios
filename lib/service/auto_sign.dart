@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show SnackBar, Text, TextOverflow;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../api/active.dart';
