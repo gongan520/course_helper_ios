@@ -1,6 +1,6 @@
 {
-  "version": "1.6.19",
-  "release_notes": "1. 修通知不弹的关键原因：环信 SDK 初始化时会注册自己的通知代理，把本地通知的代理覆盖了，导致 App 在前台时签到通知弹不出来。现在改为环信先初始化、通知插件后初始化\n2. 界面兜底提示：签到成功/失败时，App 在前台会直接在界面弹一条提示，不再只依赖系统通知\n3. 签到中心 1 秒级刷新：「上次检查」精确到秒；账号页「今日签到」同样 1 秒刷新\n4. 轮询默认间隔 30 秒改为 10 秒，设置里新增 5 秒选项\n5. 通知诊断：设置页显示系统通知权限状态、可发测试通知、显示最近发送记录，能直接分清是代码没执行还是系统拦截",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.19/CourseHelper_1.6.19_unsigned.ipa",
+  "version": "1.6.20",
+  "release_notes": "1. 通知改由 iOS 原生直接接管：AppDelegate 注册自己的通知代理、实现前台展示回调，并新增原生通知通道。之前权限是开的、日志也显示「已提交系统」，但系统不展示——根因是 flutter_local_notifications 和环信 SDK 先后抢占 UNUserNotificationCenter.delegate，谁最后设置谁生效，最终没人负责前台展示\n2. iOS 上不再初始化 flutter_local_notifications（它初始化就会抢代理），权限改由 permission_handler 申请，投递走原生通道\n3. 每次发通知前强制把代理抢回 AppDelegate，并在每次回到前台再抢一次，避免环信登录后被覆盖\n4. App 在前台时签到结果同时在界面弹提示，系统通知再出问题也不会「毫无反应」\n5. 承接上一版：签到中心/账号页 1 秒刷新、轮询默认 10 秒、通知权限状态与发送记录",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.20/CourseHelper_1.6.20_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

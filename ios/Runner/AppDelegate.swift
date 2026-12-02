@@ -2,6 +2,7 @@ import Flutter
 import UIKit
 import CoreLocation
 import ActivityKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -11,9 +12,17 @@ import ActivityKit
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
   private let keepAliveChannel = "com.gongan520.coursehelper/keepalive"
   private let liveActivityChannel = "com.gongan520.coursehelper/liveactivity"
+  private let notifyChannel = "com.gongan520.coursehelper/notify"
 
   /// 持有灵动岛通道引用，供「点击灵动岛打开 App」时回调 Flutter。
   private var liveChannelRef: FlutterMethodChannel?
+
+  /// 独立的通知代理。
+  ///
+  /// 不用 AppDelegate 自己当代理：FlutterAppDelegate 对通知协议方法的暴露
+  /// 在不同 Flutter 版本里不一致，override 有可能编译失败。
+  /// 独立对象只做一件事——让 App 在前台时也把通知展示出来。
+  private let notificationDelegate = NotificationDelegate()
 
   override func application(
     _ application: UIApplication,
@@ -22,6 +31,11 @@ import ActivityKit
     GeneratedPluginRegistrant.register(with: self)
 
     let result = super.application(application, didFinishLaunchingWithOptions: launchOptions)
+
+    // 通知代理归我们自己：环信 SDK 会在初始化/登录时把
+    // UNUserNotificationCenter.delegate 换成自己的实现，
+    // 换掉之后 App 在前台就不展示任何本地通知。
+    UNUserNotificationCenter.current().delegate = notificationDelegate
 
     // 注册 MethodChannel，接收 Flutter 侧的保活启动指令
     // 在 super 之后注册，确保 rootViewController 已就绪。
@@ -33,6 +47,26 @@ import ActivityKit
       channel.setMethodCallHandler { [weak self] (call, result) in
         if call.method == "startBackgroundLocation" {
           self?.startBackgroundLocationKeepAlive()
+          result(nil)
+        } else {
+          result(FlutterMethodNotImplemented)
+        }
+      }
+
+      // 本地通知通道：不走任何第三方插件，直接提交给系统。
+      // 插件的 iOS 实现依赖 delegate 才能在前台展示，delegate 被抢占后就哑了；
+      // 这条路只要系统权限有，就一定能投递。
+      let nChannel = FlutterMethodChannel(
+        name: notifyChannel,
+        binaryMessenger: controller.binaryMessenger
+      )
+      nChannel.setMethodCallHandler { [weak self] (call, result) in
+        if call.method == "show" {
+          let args = call.arguments as? [String: Any] ?? [:]
+          self?.postLocalNotification(
+            title: args["title"] as? String ?? "",
+            body: args["body"] as? String ?? ""
+          )
           result(nil)
         } else {
           result(FlutterMethodNotImplemented)
@@ -51,6 +85,26 @@ import ActivityKit
     }
 
     return result
+  }
+
+  /// 直接向系统提交一条本地通知。
+  /// 不经过 delegate，只要用户给了通知权限就会被投递。
+  private func postLocalNotification(title: String, body: String) {
+    // 每次发之前都抢回代理：谁最后设置谁生效，
+    // 不能假设启动时设过就一直有效（插件初始化和环信登录都会改它）。
+    UNUserNotificationCenter.current().delegate = notificationDelegate
+
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.sound = .default
+
+    let request = UNNotificationRequest(
+      identifier: UUID().uuidString,
+      content: content,
+      trigger: nil
+    )
+    UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
   }
 
   /// 点击灵动岛（widgetURL = coursehelper://live）时进入这里。
@@ -168,5 +222,32 @@ extension AppDelegate: CLLocationManagerDelegate {
 
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
     // 定位失败不影响签到主流程。
+  }
+}
+
+/// 只负责「App 在前台时也把通知展示出来」。
+///
+/// 默认情况下 iOS 对前台收到的本地通知不展示，需要 delegate 的
+/// willPresent 明确返回展示选项。这个 delegate 一旦被别的 SDK
+/// 换掉（环信就这么干），前台通知就变成静默的。
+class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if #available(iOS 14.0, *) {
+      completionHandler([.banner, .list, .sound])
+    } else {
+      completionHandler([.alert, .sound])
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    completionHandler()
   }
 }

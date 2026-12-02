@@ -1,10 +1,23 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
   NotificationService._internal();
+
+  /// iOS 原生通知通道。
+  ///
+  /// flutter_local_notifications 的 iOS 实现依赖它自己成为
+  /// UNUserNotificationCenter.delegate，而环信 SDK 会把这个 delegate 抢走，
+  /// 结果就是「提交成功但前台不展示」。原生通道由 AppDelegate 直接提交 +
+  /// 自己实现 willPresent，不受任何插件影响。
+  static const MethodChannel _nativeChannel =
+      MethodChannel('com.gongan520.coursehelper/notify');
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -22,17 +35,22 @@ class NotificationService {
   Future<void> initialize() async {
     if (_initialized) return;
 
+    if (Platform.isIOS) {
+      // iOS 上**不**初始化 flutter_local_notifications：
+      // 它 initialize 时会把 UNUserNotificationCenter.delegate 换成自己，
+      // 环信 SDK 随后又换掉，最终前台通知没有任何人负责展示。
+      // 这里只负责申请权限，投递交给 AppDelegate 的原生通道。
+      try {
+        final st = await Permission.notification.status;
+        if (!st.isGranted) await Permission.notification.request();
+      } catch (_) {}
+      _initialized = true;
+      return;
+    }
+
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const iosSettings = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-    );
     await _plugin.initialize(
-      settings: const InitializationSettings(
-        android: androidSettings,
-        iOS: iosSettings,
-      ),
+      settings: const InitializationSettings(android: androidSettings),
     );
     _initialized = true;
   }
@@ -45,6 +63,15 @@ class NotificationService {
     required AndroidNotificationDetails androidDetails,
   }) async {
     await initialize();
+
+    // iOS 优先走原生：不依赖插件持有 delegate
+    if (Platform.isIOS) {
+      final ok = await _showViaNative(title, body);
+      if (ok) {
+        _appendLog('已提交系统(native)：$title');
+        return;
+      }
+    }
 
     // threadId 用于区分不同账号的通知：
     // iOS 上映射为 threadIdentifier，Android 上映射为 groupKey。
@@ -73,6 +100,20 @@ class NotificationService {
     } catch (e) {
       // 这里抛异常通常是权限或渠道配置问题，必须留痕
       _appendLog('失败：$title（$e）');
+    }
+  }
+
+  /// 走 AppDelegate 的 MethodChannel 直接提交。
+  /// 通道不存在（非 iOS 或旧包）时返回 false，由调用方回退到插件。
+  Future<bool> _showViaNative(String title, String body) async {
+    try {
+      await _nativeChannel.invokeMethod('show', {
+        'title': title,
+        'body': body,
+      });
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
