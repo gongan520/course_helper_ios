@@ -32,6 +32,12 @@ target 'Runner' do
   use_frameworks!
   use_modular_headers!
 
+  # 锁定百度定位 SDK：2.1.5（2026-12-02 发布）改了 framework 内的头文件布局，
+  # flutter_bmflocation 3.8.5 编译时报
+  #   'BMKLocationKit/BMKLocationManager.h' file not found
+  # 网络不可稳时不要跟着最新版走，2.1.4 是实测可编译的最后一个版本。
+  pod 'BMKLocationKit', '2.1.4'
+
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
 end
 
