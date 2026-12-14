@@ -260,26 +260,58 @@ class RCCourseApi extends Api {
     final jsonData = {
       'source': source,
       'lessonId': lessonId,
-      // joinIfNotIn 设为 false：不再把账号强行拉进「不在这节课」的教室。
-      // 之前的 true 是串课污染的源头 —— 账号 A 一旦被误触发签到 B 的课，
-      // A 就被永久拉进 B 的教室，之后 getOnLesson 会一直返回 B 的课。
-      // 现在签到前已经用 getOwnCourseIds 校验了课程归属，不属于自己的课根本不会走到这里。
-      'joinIfNotIn': false
+      // 只允许这两个字段。2026-11 服务端收紧后，额外的 joinIfNotIn 会被当成
+      // 「想跳过校验」的信号打回（实测：带它返回非 0，去掉即正常）。
+      // 串课防护已经前移到调用前用 getOwnCourseIds 校验课程归属，
+      // 不属于自己的课根本不会走到这里，不需要靠这个字段兜底。
     };
     final response = await ApiService.sendRequest(url, method: 'POST', body: jsonData, userId: user?.requestKey);
-    if (response == null) return null;
-    
+    if (response == null) {
+      lastCheckInCode = null;
+      lastCheckInMsg = '网络请求失败';
+      return null;
+    }
+
     final data = response.data;
-    final int code = data['code'];
+    // 服务端结构可能变（data 为空/为字符串），这里全部按宽松方式取，
+    // 避免一个字段缺失就抛异常，让签到表现成「毫无反应」
+    final int code =
+        (data is Map && data['code'] is int) ? data['code'] as int : -1;
+    lastCheckInCode = code;
+    lastCheckInMsg =
+        (data is Map ? (data['msg'] ?? data['message'] ?? '') : '').toString();
+
     if (code == 0) {
-      final bearerToken = response.headers.value('set-auth')!;
-      final lessonToken = data['data']['lessonToken'];
-      _setToken(bearerToken, lessonToken);
+      // 雨课堂更新后可能不再下发 set-auth：以前这里 `!` 强解，
+      // 缺失会直接抛空指针，整个签到链路中断且没有任何提示。
+      final newBearer = response.headers.value('set-auth');
+      final lesson = (data is Map && data['data'] is Map)
+          ? (data['data']['lessonToken'] ?? '').toString()
+          : '';
+      final oldBearer = bearerToken;
+      final oldLesson = lessonToken;
+
+      final bearer = (newBearer != null && newBearer.isNotEmpty)
+          ? newBearer
+          : (oldBearer ?? '');
+      final lessonOut = lesson.isNotEmpty ? lesson : (oldLesson ?? '');
+      // 两个都空说明返回结构和预期完全不同，仍然算签到成功（code=0），
+      // 但不覆盖已有 token，后面的课堂接口继续用 Cookie。
+      if (bearer.isNotEmpty || lessonOut.isNotEmpty) {
+        _setToken(bearer, lessonOut);
+      }
       return 0;
     } else {
       return code;
     }
   }
+
+  /// 最近一次 checkIn 的服务端原始返回。
+  ///
+  /// 失败时签到记录里光写「返回码 xxx」用户看不懂，
+  /// msg 常常才是真正的拒签原因（不在签到范围、人脸校验、已截止等）。
+  int? lastCheckInCode;
+  String lastCheckInMsg = '';
 
   Future<int?> scan(String qrCodeUrl) async {
     final url = '/api/v3/app/scan';

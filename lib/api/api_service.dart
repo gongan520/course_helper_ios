@@ -17,8 +17,6 @@ class HeadersManager {
   static const _incremental = '14624737'; // ro.build.version.incremental
   static const _systemHttpAgent = 'Dalvik/2.1.0 (Linux; U; Android 16; Pixel 9 Pro Build/BP4A.260205.002)';
 
-  static const _rcVersion = '1.3.3';
-
   static const _cxProductId = '3';
   static const _cxVersion = '6.7.4';
   static const _cxVersionCode = '10940';
@@ -30,8 +28,25 @@ class HeadersManager {
 
   static late Map<String, String> _cxHeaders;
 
+  // ── 雨课堂请求头 ────────────────────────────────────────────────
+  //
+  // 我们的会话来自 `/api/v3/user/login/app`（app 登录），所以整条链路
+  // 必须用 app 头，不能换成 web 头（web 头只对 web 登录的 sessionid 有效）。
+  //
+  // 2026-11 雨课堂收紧校验后，app 头新增两个硬要求：
+  //   1. `deviceCode` / `device-code`：官方客户端必带，缺了部分接口直接拒绝
+  //   2. UA 里的 `yuketang/<版本>` 要与服务端当前放行版本一致（1.3.6）
+  // 这两点缺失时症状就是「能登录、能看课，但签到一直被拒」。
+  static const _rcVersion = '1.3.6';
+
+  static const _rcDeviceCode = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+
+  static const _rcAppUA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) '
+      'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 '
+      'Mobile Safari/537.36 yuketang/$_rcVersion';
+
   static final Map<String, String> _rcHeaders = {
-    'user-agent': 'Android',
+    'user-agent': _rcAppUA,
     'brand': '$_brand $_deviceModel',
     'uuid': '',
     'buildnumber': _buildNumber,
@@ -41,8 +56,18 @@ class HeadersManager {
     'accept': 'application/json',
     'isphysicaldevice': 'true',
     'xtbz': 'ykt',
-    'x-client': 'app'
+    'x-client': 'app',
+    'deviceCode': _rcDeviceCode,
+    'device-code': _rcDeviceCode,
   };
+
+  /// 雨课堂请求头。
+  ///
+  /// 保留函数形式：将来若某个端点确实只吃 web 头（例如网页端专用接口），
+  /// 在这里按 `pathOrUrl` 分流即可，调用方不用改。
+  static Map<String, String> rcHeadersFor(String pathOrUrl, {String? domain}) {
+    return Map<String, String>.from(_rcHeaders);
+  }
 
   static Future<void> updateChaoxingHeaders() async {
     // 内测版：@Azeroth
@@ -324,6 +349,13 @@ class ApiService {
     return serverBaseUrlMap[PlatformManager().currentServer]!;
   }
 
+  /// 取请求的 origin（scheme://host），用于拼同源 Referer。
+  static String _domainOf(String url) {
+    final u = Uri.tryParse(url);
+    if (u == null || u.host.isEmpty) return 'https://www.yuketang.cn';
+    return '${u.scheme}://${u.host}';
+  }
+
   /// 发送 HTTP 请求
   static Future<Response?> sendRequest(
       String url,
@@ -344,7 +376,7 @@ class ApiService {
       final finalUrl = _absoluteUrl(url, rain, requestUser);
 
       final baseHeaders = rain
-          ? HeadersManager.rainClassroomHeaders
+          ? HeadersManager.rcHeadersFor(url, domain: _domainOf(finalUrl))
           : HeadersManager.chaoxingHeaders;
       final mergedHeaders = <String, String>{
         ...baseHeaders,

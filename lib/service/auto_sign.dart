@@ -875,12 +875,15 @@ class AutoSignService {
               _processedIds.add(key);
             } else {
               // 失败（如签到尚未开始）：不标记已处理，下一轮继续重试，
-              // 保证老师中途发起的签到能被后续轮询捕获
-              logger.w('雨课堂账号 ${user.name} 课程 $courseName 签到返回码: $result');
+              // 保证老师中途发起的签到能被后续轮询捕获。
+              // 必须带上服务端 msg：雨课堂更新后拒绝原因只在这个字段里
+              final msg = api.lastCheckInMsg.trim();
+              final reason = msg.isEmpty ? '返回码 $result' : '返回码 $result：$msg';
+              logger.w('雨课堂账号 ${user.name} 课程 $courseName 签到失败: $reason');
               _notifySignFailure(
                 '${user.requestKey}|$lessonId',
                 '雨课堂签到失败',
-                '${user.name} 课程 $courseName 签到未成功（返回码 $result）',
+                '${user.name} 课程 $courseName 签到未成功（$reason）',
                 threadId: user.uid,
               );
               if (_failLogged.add('${user.requestKey}|$lessonId')) {
@@ -889,7 +892,7 @@ class AutoSignService {
                   platform: '雨课堂',
                   course: courseName,
                   signType: '普通签到',
-                  result: '失败(返回码 $result)',
+                  result: '失败($reason)',
                 );
               }
             }
@@ -1027,7 +1030,9 @@ class AutoSignService {
     String courseName,
     String lessonId,
   ) async {
-    for (final source in const [42, 46]) {
+    // 入口编号回退链：46 通用 / 5 课堂码 / 21 通用 / 42 扫码。
+    // 2026-11 之后部分服务端只认 46 与 5，旧顺序常常一发不中。
+    for (final source in const [46, 5, 21, 42]) {
       try {
         final code = await api.checkIn(lessonId, source: source);
         logger.i('动态码补救：${user.name} · $courseName source=$source 返回 $code');
@@ -1608,14 +1613,17 @@ class AutoSignService {
     }
 
     if (code == null) return '网络请求失败';
+    // 服务端 msg 是唯一能说明「为什么签不上」的字段，必须带出来
+    final msg = api.lastCheckInMsg.trim();
+    final reason = msg.isEmpty ? '返回码 $code' : '返回码 $code：$msg';
     _recordSignHistory(
       account: p.userName,
       platform: '雨课堂',
       course: p.courseName,
       signType: '普通签到',
-      result: '失败(返回码 $code)',
+      result: '失败($reason)',
     );
-    return '签到失败（$code）';
+    return '签到失败（$reason）';
   }
 
   /// 数值兼容：服务端可能给 int / double / 字符串
