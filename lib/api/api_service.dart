@@ -35,9 +35,9 @@ class HeadersManager {
   //
   // 2026-11 雨课堂收紧校验后，app 头新增两个硬要求：
   //   1. `deviceCode` / `device-code`：官方客户端必带，缺了部分接口直接拒绝
-  //   2. UA 里的 `yuketang/<版本>` 要与服务端当前放行版本一致（1.3.6）
+  //   2. UA 里的 `yuketang/<版本>` 要与官方当前版本一致（官方 1.3.7）
   // 这两点缺失时症状就是「能登录、能看课，但签到一直被拒」。
-  static const _rcVersion = '1.3.6';
+  static const _rcVersion = '1.3.7';
 
   static const _rcDeviceCode = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
