@@ -1,6 +1,6 @@
 {
-  "version": "1.6.26",
-  "release_notes": "1. 关键修复：全程带 Authorization。别人的实现登录后就把响应里的 set-auth 存成 Authorization，每个请求都带；我们以前只在 checkin 成功那一次才取 token，登录拿到的 token 直接丢了，所以查资格/查详情接口全 401。现在所有响应的 set-auth 都会被捕获并按账号保存，checkin 也带上它\n2. 动态码补救链加入 source=1（另一可用实现的签到默认值），顺序 1 → 5 → 21 → 42 → 46\n3. 没拿到 token 时不再盲请求详情接口，少打 3 个 401 和一堆异常堆栈\n4. 承接上版：默认 source 46；设置页「导出日志」；动态码课堂不卡死；deviceCode / 1.3.7 / body 只留 lessonId + source",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.26/CourseHelper_1.6.26_unsigned.ipa",
+  "version": "1.6.27",
+  "release_notes": "1. 修动态二维码扫码签到：扫到的新格式二维码是 /api/v3/lesson/check-in/dynamic-qr-code?c=..&t=..&s=..&v=2，交给 /api/v3/app/scan 会返回 51203「请升级到最新版本后或前往微信扫码签到」。现在改为：先直接请求这条动态码链接，若不行再把 URL 里的 c 当作 checkin 的 ticket 提交（用正在上的课 lessonId，source 依次 1/46/21）\n2. checkIn 支持可选 ticket 字段（官方客户端扫码后就是带 ticket 提交；不扫码时不带）\n3. 承接 1.6.26：所有响应的 set-auth 都捕获为 Authorization，checkin 也带该头；source 补救链 1/5/21/42/46\n4. 承接 1.6.25：默认 source 46；导出日志；动态码课堂不卡死；deviceCode / 1.3.7",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.27/CourseHelper_1.6.27_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
