@@ -272,7 +272,8 @@ class RCCourseApi extends Api {
   /// 服务端对 21/5 会误判成动态二维码直接拒绝（用户看到的就是「签不上」），
   /// 46 是当前唯一稳定通过的通用入口。
   /// 46 仍失败时上层 [42, 5, 21] 补救链还会依次再试。
-  Future<int?> checkIn(String lessonId, {int source = 46, String? ticket}) async {
+  Future<int?> checkIn(String lessonId,
+      {int source = 46, String? ticket, bool webHeaders = false}) async {
     final url = '/api/v3/lesson/checkin';
     final jsonData = <String, dynamic>{
       'source': source,
@@ -290,11 +291,13 @@ class RCCourseApi extends Api {
     // 带上 Authorization（登录等接口下发的 set-auth）：
     // 官方客户端全程带这个头，签到也带；不带时服务端对动态码课的判定
     // 更容易直接 50070，其它鉴权接口则直接 401。
+    // webHeaders=true：换网页端头（Referer）再试——app 头一律 50070 时的备选。
     final response = await ApiService.sendRequest(
       url,
       method: 'POST',
       body: jsonData,
-      headers: _authHeaders,
+      headers: webHeaders ? {..._webHeaders, ...?_authHeaders} : _authHeaders,
+      overrideBaseHeaders: webHeaders,
       userId: user?.requestKey,
     );
     if (response == null) {
@@ -390,7 +393,8 @@ class RCCourseApi extends Api {
     try {
       final direct = await ApiService.sendRequest(
         qrUrl,
-        headers: _authHeaders,
+        headers: {..._webHeaders, ...?_authHeaders},
+        overrideBaseHeaders: true,
         userId: user?.requestKey,
       );
       final body = direct?.data;
@@ -455,15 +459,10 @@ class RCCourseApi extends Api {
   ///
   /// 全部接口都没有码时返回 null，调用方回退到「去扫码」卡片。
   Future<String?> fetchDynamicQrPayload(String lessonId) async {
-    // 这三个接口必须带 Bearer（没带直接被网关 401，响应体为空）。
-    // 而 Bearer 只有 checkin 成功才下发；50070 时必然拿不到 token，
-    // 盲调只会每次白打 3 个 401、日志里刷一堆 DioException 堆栈。
-    final t = bearerToken;
-    if (t == null || t.isEmpty) {
-      logger.i('动态二维码：无 Authorization，跳过取码（详情接口会 401）');
-      return null;
-    }
-
+    // 之前这里要求必须有 Bearer——但 2026-12 服务端所有响应都不下发
+    // set-auth（诊断日志：响应无 set-auth: /api/v3/user/login/app），
+    // Bearer 永远为空，取码永远被跳过。实测这几条是网页端接口：
+    // 用 cookie + Referer（web 头）就能读，不需要 Bearer。
     final paths = <String>[
       '/api/v3/lesson/checkin/detail?lessonId=$lessonId',
       '/api/v3/lesson/basic-info?lessonId=$lessonId',
@@ -474,7 +473,8 @@ class RCCourseApi extends Api {
       try {
         final response = await ApiService.sendRequest(
           path,
-          headers: _authHeaders,
+          headers: {..._webHeaders, ...?_authHeaders},
+          overrideBaseHeaders: true,
           userId: user?.requestKey,
         );
         final payload = _findQrPayload(response?.data);
@@ -500,6 +500,24 @@ class RCCourseApi extends Api {
     final token = bearerToken;
     if (token == null || token.isEmpty) return null;
     return {'authorization': 'Bearer $token'};
+  }
+
+  /// 网页端请求头（xtbz + 同源 Referer）。
+  ///
+  /// 2026-12 起 app 头 + app 会话调 eligibility / checkin/detail 这类
+  /// 网页端接口会被网关 401（空 body）——而且服务端根本不下发 set-auth，
+  /// 拿不到 Bearer。网页端是用 cookie + Referer 调这些接口的，
+  /// 所以这里直接按网页端那套头发。
+  Map<String, String> get _webHeaders {
+    final host = ApiService.serverHostOf(user);
+    return {
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+          'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
+      'xtbz': 'ykt',
+      'accept': 'application/json, text/plain, */*',
+      'content-type': 'application/json',
+      'referer': '$host/v2/web/index',
+    };
   }
 
   /// 相对路径补上当前雨课堂域名；裸码原样返回（scan 会按 ticket 处理）。
@@ -607,12 +625,14 @@ class RCCourseApi extends Api {
     if (lessonId != null && lessonId.isNotEmpty) {
       url = '$url?lessonId=$lessonId';
     }
-    final token = bearerToken;
-    // 没 Authorization 时这个接口网关直接 401（空 body）。
-    // 与其白打一次并抛整段 DioException 堆栈，不如直接跳过。
-    if (token == null || token.isEmpty) return null;
-    final headers = {'authorization': 'Bearer $token'};
-    final response = await ApiService.sendRequest(url, headers: headers, userId: user?.requestKey);
+    // 走网页端头（cookie + Referer）：app 头 + app 会话这个接口会 401；
+    // 有 Bearer 就顺带带上。
+    final response = await ApiService.sendRequest(
+      url,
+      headers: {..._webHeaders, ...?_authHeaders},
+      overrideBaseHeaders: true,
+      userId: user?.requestKey,
+    );
     if (response == null) return null;
 
     final body = response.data;

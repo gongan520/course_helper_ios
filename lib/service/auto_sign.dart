@@ -1044,6 +1044,20 @@ class AutoSignService {
     String courseName,
     String lessonId,
   ) async {
+    // 0) 网页端头尝试：2026-12 起 app 头 + app 会话会被服务端一律判成
+    //    动态二维码（50070）；网页端是用同一 cookie + Referer 正常签的。
+    //    这里先不换会话、只换头试一次，签上就省得再走下面的路。
+    for (final source in const [46, 1]) {
+      try {
+        final code =
+            await api.checkIn(lessonId, source: source, webHeaders: true);
+        logger.i('动态码补救(web头)：${user.name} · $courseName source=$source 返回 $code');
+        if (code == 0) return true;
+      } catch (e) {
+        logger.w('动态码补救(web头)：source=$source 异常 $e');
+      }
+    }
+
     // 入口编号回退链：46 通用 / 1 普通 / 5 普通 / 21 扫码 / 42 App 扫码。
     // 1 来自另一个可用实现（yuketang_helper 的 sign_in 默认 source=1，
     // 登录后全程带 Authorization）—— 对方能自动签，说明 1 这条路走得通。

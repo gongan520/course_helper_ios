@@ -421,7 +421,8 @@ class ApiService {
         ResponseType responseType = ResponseType.json,
         int? receiveTimeoutSeconds,
         bool allowRedirects = true,
-        String? userId
+        String? userId,
+        bool overrideBaseHeaders = false
       }
       ) async {
     try {
@@ -433,7 +434,9 @@ class ApiService {
           ? HeadersManager.rcHeadersFor(url, domain: _domainOf(finalUrl))
           : HeadersManager.chaoxingHeaders;
       final mergedHeaders = <String, String>{
-        ...baseHeaders,
+        // overrideBaseHeaders：完全用调用方给的头，不带 app 头那套
+        // （x-client / deviceCode / brand…）。web 会话接口需要纯 Referer 头。
+        if (!overrideBaseHeaders) ...baseHeaders,
         ...?headers,
       };
 

@@ -1,6 +1,6 @@
 {
-  "version": "1.6.30",
-  "release_notes": "1. 修 set-auth 归档键对不上：登录响应的 data.id 与账号 uid（user_profile.user_id）未必相同，之前只按 data.id 存 token，导致存了却取不到、接口继续 401。现在同一 token 按多个可能的 uid 键同时归档\n2. 加诊断日志：登录/签到响应明确记录「set-auth 捕获: path ids」或「响应无 set-auth」，下份日志一眼看清 token 到底有没有下发\n3. 无 Authorization 时不再白打资格/详情接口（省掉每次 401 的 DioException 堆栈），日志写明「无 Authorization，跳过取码」",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.30/CourseHelper_1.6.30_unsigned.ipa",
+  "version": "1.6.31",
+  "release_notes": "1. 诊断确认：服务端所有接口都不下发 set-auth（登录/签到响应都是空的），所以上一版「等 token 再读详情」的路走不通。改为不需要 token 的方式读详情\n2. 签到详情/课堂信息/签到列表/资格接口改用网页端头（xtbz + 同源 Referer + cookie），不再依赖 Authorization——网页端就是这么读的，app 头 + app 会话会被网关 401\n3. 签到本身增加网页端头尝试（source 46/1）：app 头+app 会话一律判动态码 50070 时，同 cookie 换 Referer 头再试\n4. 移除「无 Authorization 就跳过取码」的拦截，取码链路恢复工作",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.31/CourseHelper_1.6.31_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
