@@ -459,7 +459,10 @@ class RCCourseApi extends Api {
     // 而 Bearer 只有 checkin 成功才下发；50070 时必然拿不到 token，
     // 盲调只会每次白打 3 个 401、日志里刷一堆 DioException 堆栈。
     final t = bearerToken;
-    if (t == null || t.isEmpty) return null;
+    if (t == null || t.isEmpty) {
+      logger.i('动态二维码：无 Authorization，跳过取码（详情接口会 401）');
+      return null;
+    }
 
     final paths = <String>[
       '/api/v3/lesson/checkin/detail?lessonId=$lessonId',
@@ -605,11 +608,10 @@ class RCCourseApi extends Api {
       url = '$url?lessonId=$lessonId';
     }
     final token = bearerToken;
-    // 手动模式不会调 checkIn，也就没有 lessonToken；此时退化为纯 Cookie 鉴权，
-    // 能拿到资格就说明该课堂要求定位签到，拿不到调用方会当成未知处理。
-    final headers = token == null || token.isEmpty
-        ? null
-        : {'authorization': 'Bearer $token'};
+    // 没 Authorization 时这个接口网关直接 401（空 body）。
+    // 与其白打一次并抛整段 DioException 堆栈，不如直接跳过。
+    if (token == null || token.isEmpty) return null;
+    final headers = {'authorization': 'Bearer $token'};
     final response = await ApiService.sendRequest(url, headers: headers, userId: user?.requestKey);
     if (response == null) return null;
 

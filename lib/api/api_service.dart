@@ -143,23 +143,43 @@ class DioLoggerInterceptor extends Interceptor {
     final data = response.data;
 
     // 任何响应带 set-auth 都捕获（不只是 checkIn 成功那一次）。
-    // 用户的 requestKey 是「平台:uid」，按 uid 归档；
-    // 登录响应没有 userId，从 body 的 data.id 取 uid。
+    // 同一个 token 会按多个可能的 uid 键归档：登录响应 data.id 与
+    // user_info 的 user_profile.user_id 未必是同一个值，只存一个键
+    // 就会出现「存了 token 但 bearerToken 查不到」→ 接口继续 401。
     try {
       final auth = response.headers.value('set-auth');
+      final path = options.uri.path;
       if (auth != null && auth.isNotEmpty) {
+        final ids = <String>{};
         final key = options.extra['userId']?.toString() ?? '';
-        var uid = key.contains(':') ? key.split(':').last : key;
-        if (uid.isEmpty && data is Map) {
+        final uid = key.contains(':') ? key.split(':').last : key;
+        if (uid.isNotEmpty) ids.add(uid);
+        if (data is Map) {
           final inner = data['data'];
           if (inner is Map) {
-            uid = (inner['id'] ?? inner['user_id'] ?? inner['userId'] ?? '')
-                .toString();
+            for (final k in const ['id', 'user_id', 'userId']) {
+              final v = inner[k]?.toString() ?? '';
+              if (v.isNotEmpty) ids.add(v);
+            }
+            final up = inner['user_profile'];
+            if (up is Map) {
+              for (final k in const ['user_id', 'id']) {
+                final v = up[k]?.toString() ?? '';
+                if (v.isNotEmpty) ids.add(v);
+              }
+            }
           }
         }
-        if (uid.isNotEmpty) {
-          ApiService.rainAuth[uid] = auth;
+        for (final id in ids) {
+          ApiService.rainAuth[id] = auth;
         }
+        if (path.contains('login') || path.contains('checkin') || ids.isEmpty) {
+          logger.i('set-auth 捕获: path=$path ids=$ids');
+        }
+      } else if (path.contains('login') || path.contains('checkin')) {
+        // 登录/签到响应没有 set-auth 头——说明这个接口不下发授权 token，
+        // 后续鉴权 GET 的 401 就源于此，日志里能一眼看出
+        logger.i('响应无 set-auth: $path');
       }
     } catch (_) {}
 

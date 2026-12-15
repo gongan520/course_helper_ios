@@ -1,6 +1,6 @@
 {
-  "version": "1.6.29",
-  "release_notes": "1. 修上一版扫描漏洞：补救链会把 lessonId（19位纯数字）丢给 scan，v1.6.28 的裸码分支会把它误当 ticket 提交。现在纯数字不再走裸码分支\n2. 修「检查更新：所有源均失败」：raw.githubusercontent.com 国内直连不通，新增 fastly.jsdelivr.net（实测200）并放到最前，gh-proxy 兜底，超时 8s→5s\n3. 承接：动态码自动取码（detail/basic-info/checkin-list/eligibility → URL/相对路径/c,t,s拼链接/裸c → ticket checkin）；全程 Authorization；source 链 1/5/21/42/46",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.29/CourseHelper_1.6.29_unsigned.ipa",
+  "version": "1.6.30",
+  "release_notes": "1. 修 set-auth 归档键对不上：登录响应的 data.id 与账号 uid（user_profile.user_id）未必相同，之前只按 data.id 存 token，导致存了却取不到、接口继续 401。现在同一 token 按多个可能的 uid 键同时归档\n2. 加诊断日志：登录/签到响应明确记录「set-auth 捕获: path ids」或「响应无 set-auth」，下份日志一眼看清 token 到底有没有下发\n3. 无 Authorization 时不再白打资格/详情接口（省掉每次 401 的 DioException 堆栈），日志写明「无 Authorization，跳过取码」",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.30/CourseHelper_1.6.30_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
