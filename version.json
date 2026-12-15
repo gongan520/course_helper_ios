@@ -1,6 +1,6 @@
 {
-  "version": "1.6.25",
-  "release_notes": "1. 修「签不上」的真正原因：服务端对签到入口编号 source 的校验变了。同一节课实测 source=5/21 直接返回 50070 DYNAMIC_QR_CHECK_IN_REFUSED（被误判成动态二维码），而 source=46（通用入口）返回 code 0 + Set-Auth 正常签上。签到默认 source 从 21 改为 46，自动签到、手动签到、课堂页、答题都走它\n2. 设置页新增「导出日志」：点一下把最近 4000 行日志（跨多次启动累计，优先级读磁盘文件）分享出去，签到失败时能直接看服务端返回码和原因\n3. 承上一版：进课堂遇到动态二维码不再弹窗卡死，先自动补救（换入口 46/5/21/42、裸码 scan、服务端下发码），失败则显示明确提示 + 「去扫码」按钮\n4. 承上一版：app 头补齐 deviceCode；UA/xtua 对齐官方 1.3.7；签到 body 只留 lessonId + source",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.25/CourseHelper_1.6.25_unsigned.ipa",
+  "version": "1.6.26",
+  "release_notes": "1. 关键修复：全程带 Authorization。别人的实现登录后就把响应里的 set-auth 存成 Authorization，每个请求都带；我们以前只在 checkin 成功那一次才取 token，登录拿到的 token 直接丢了，所以查资格/查详情接口全 401。现在所有响应的 set-auth 都会被捕获并按账号保存，checkin 也带上它\n2. 动态码补救链加入 source=1（另一可用实现的签到默认值），顺序 1 → 5 → 21 → 42 → 46\n3. 没拿到 token 时不再盲请求详情接口，少打 3 个 401 和一堆异常堆栈\n4. 承接上版：默认 source 46；设置页「导出日志」；动态码课堂不卡死；deviceCode / 1.3.7 / body 只留 lessonId + source",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.26/CourseHelper_1.6.26_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

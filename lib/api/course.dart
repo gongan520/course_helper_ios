@@ -149,12 +149,24 @@ class RCCourseApi extends Api {
   static final Map<String, List<String>> _tokens = {};
 
   /// 获取当前用户的 bearerToken
-  String? get bearerToken => _tokens[user!.uid]?[0];
+  ///
+  /// 先看 checkIn 成功时记下的，再回退到拦截器从任意响应 set-auth
+  /// 捕获的（登录等接口就下发）。没有它，/api/v3 的鉴权 GET 全 401。
+  String? get bearerToken {
+    final uid = user!.uid;
+    final own = _tokens[uid]?[0];
+    if (own != null && own.isNotEmpty) return own;
+    final captured = ApiService.rainAuth[uid];
+    return (captured != null && captured.isNotEmpty) ? captured : null;
+  }
 
   String? get lessonToken => _tokens[user!.uid]?[1];
 
   void _setToken(String bearerToken, String lessonToken) {
     _tokens[user!.uid] = [bearerToken, lessonToken];
+    if (bearerToken.isNotEmpty) {
+      ApiService.rainAuth[user!.uid] = bearerToken;
+    }
   }
 
   static Future<Map<String, dynamic>?> getCourses({String? userId}) async {
@@ -270,7 +282,16 @@ class RCCourseApi extends Api {
       // 串课防护已经前移到调用前用 getOwnCourseIds 校验课程归属，
       // 不属于自己的课根本不会走到这里，不需要靠这个字段兜底。
     };
-    final response = await ApiService.sendRequest(url, method: 'POST', body: jsonData, userId: user?.requestKey);
+    // 带上 Authorization（登录等接口下发的 set-auth）：
+    // 官方客户端全程带这个头，签到也带；不带时服务端对动态码课的判定
+    // 更容易直接 50070，其它鉴权接口则直接 401。
+    final response = await ApiService.sendRequest(
+      url,
+      method: 'POST',
+      body: jsonData,
+      headers: _authHeaders,
+      userId: user?.requestKey,
+    );
     if (response == null) {
       lastCheckInCode = null;
       lastCheckInMsg = '网络请求失败';
@@ -343,6 +364,12 @@ class RCCourseApi extends Api {
   ///
   /// 全部接口都没有码时返回 null，调用方回退到「去扫码」卡片。
   Future<String?> fetchDynamicQrPayload(String lessonId) async {
+    // 这三个接口必须带 Bearer（没带直接被网关 401，响应体为空）。
+    // 而 Bearer 只有 checkin 成功才下发；50070 时必然拿不到 token，
+    // 盲调只会每次白打 3 个 401、日志里刷一堆 DioException 堆栈。
+    final t = bearerToken;
+    if (t == null || t.isEmpty) return null;
+
     final paths = <String>[
       '/api/v3/lesson/checkin/detail?lessonId=$lessonId',
       '/api/v3/lesson/basic-info?lessonId=$lessonId',

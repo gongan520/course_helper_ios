@@ -1044,9 +1044,10 @@ class AutoSignService {
     String courseName,
     String lessonId,
   ) async {
-    // 入口编号回退链：46 通用 / 5 课堂码 / 21 通用 / 42 扫码。
-    // 2026-11 之后部分服务端只认 46 与 5，旧顺序常常一发不中。
-    for (final source in const [46, 5, 21, 42]) {
+    // 入口编号回退链：46 通用 / 1 普通 / 5 普通 / 21 扫码 / 42 App 扫码。
+    // 1 来自另一个可用实现（yuketang_helper 的 sign_in 默认 source=1，
+    // 登录后全程带 Authorization）—— 对方能自动签，说明 1 这条路走得通。
+    for (final source in const [1, 5, 21, 42, 46]) {
       try {
         final code = await api.checkIn(lessonId, source: source);
         logger.i('动态码补救：${user.name} · $courseName source=$source 返回 $code');

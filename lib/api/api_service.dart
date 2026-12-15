@@ -141,6 +141,28 @@ class DioLoggerInterceptor extends Interceptor {
     final options = response.requestOptions;
     logger.i('${response.statusCode} ${options.method} ${_redactUri(options.uri)}');
     final data = response.data;
+
+    // 任何响应带 set-auth 都捕获（不只是 checkIn 成功那一次）。
+    // 用户的 requestKey 是「平台:uid」，按 uid 归档；
+    // 登录响应没有 userId，从 body 的 data.id 取 uid。
+    try {
+      final auth = response.headers.value('set-auth');
+      if (auth != null && auth.isNotEmpty) {
+        final key = options.extra['userId']?.toString() ?? '';
+        var uid = key.contains(':') ? key.split(':').last : key;
+        if (uid.isEmpty && data is Map) {
+          final inner = data['data'];
+          if (inner is Map) {
+            uid = (inner['id'] ?? inner['user_id'] ?? inner['userId'] ?? '')
+                .toString();
+          }
+        }
+        if (uid.isNotEmpty) {
+          ApiService.rainAuth[uid] = auth;
+        }
+      }
+    } catch (_) {}
+
     // 跳过二进制
     if (data != null && data is! List<int>) {
       logger.d('Body: ${_format(_redactResponse(data))}');
@@ -236,6 +258,18 @@ class DioLoggerInterceptor extends Interceptor {
 class ApiService {
   static late Dio _dio;
   static void Function()? onPlatformChange;
+
+  /// 运行时捕获的雨课堂授权 token（uid -> token）。
+  ///
+  /// 2026-12 起 /api/v3 的鉴权接口（location-checkin/eligibility、
+  /// checkin/detail、checkin-list 等）必须带 Authorization，不带会被
+  /// 网关直接 401（空包）。而 token 不是只有 checkin 成功时才下发——
+  /// 登录和其它接口的 `set-auth` 响应头也会给。
+  /// 以前只在 checkIn 成功那一次读 set-auth，登录拿到的 token 直接丢了，
+  /// 于是「未签上」时所有查详情/查资格的接口全 401。
+  /// 现在拦截器把每个响应的 set-auth 都按 uid 存下来，全局可用。
+  static final Map<String, String> rainAuth = {};
+
   static const _uniqueIdKey = 'app_unique_id';
 
   /// 获取当前设备唯一标识（伪）
