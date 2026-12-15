@@ -346,6 +346,11 @@ class RCCourseApi extends Api {
 
   Future<int?> scan(String qrCodeUrl) async {
     final trimmed = qrCodeUrl.trim();
+    // 裸 c 值（从服务端接口字段里直接捞到的码，不含 URL 结构）：
+    // 直接当 ticket 走 checkin；丢给 /app/scan 只会 51203 / 50033。
+    if (!trimmed.contains('/') && trimmed.length >= 16) {
+      return _signInWithTicket(trimmed);
+    }
     // 2026-12 新格式动态二维码：
     //   https://<host>/api/v3/lesson/check-in/dynamic-qr-code?c=<code>&t=<ts>&s=<sig>&v=2
     // 把这条链接交给 /api/v3/app/scan 会返回 51203
@@ -401,8 +406,14 @@ class RCCourseApi extends Api {
     }
 
     if (c.isEmpty) return null;
+    return _signInWithTicket(c, fallbackTicket: qrUrl);
+  }
 
-    // 2) 取正在上的课 lessonId（动态码链接里没有 lessonId）
+  /// 用 ticket（动态码 c）找正在上的课提交 checkin。
+  ///
+  /// 不扫码自动签时，码从签到详情/课堂信息里捞（fetchDynamicQrPayload），
+  /// 这里负责把 c 当 ticket 提交——官方客户端扫码后也是这样带 ticket 的。
+  Future<int?> _signInWithTicket(String ticket, {String? fallbackTicket}) async {
     String? lessonId;
     try {
       final onLesson = await getOnLesson(userId: user?.requestKey);
@@ -419,14 +430,18 @@ class RCCourseApi extends Api {
     }
     if (lessonId == null || lessonId.isEmpty) return null;
 
-    // 3) 用 c 作 ticket 调 checkin（先 1 再 46：1 是常见扫码入口）
     for (final source in const [1, 46, 21]) {
-      final code = await checkIn(lessonId, source: source, ticket: c);
+      final code = await checkIn(lessonId, source: source, ticket: ticket);
       logger.i('动态码 ticket 签到 source=$source 返回 $code');
       if (code == 0) return 0;
     }
-    // 4) 退一步：把整条 URL 当 ticket 再试一次
-    return checkIn(lessonId, source: 1, ticket: qrUrl);
+    // 退一步：把整条 URL 当 ticket 再试一次
+    if (fallbackTicket != null && fallbackTicket.isNotEmpty) {
+      final code = await checkIn(lessonId, source: 1, ticket: fallbackTicket);
+      logger.i('动态码整条URL作ticket 返回 $code');
+      if (code == 0) return 0;
+    }
+    return lastCheckInCode;
   }
 
   /// 从课堂相关接口里找「当前动态二维码」的内容。
@@ -447,6 +462,7 @@ class RCCourseApi extends Api {
       '/api/v3/lesson/checkin/detail?lessonId=$lessonId',
       '/api/v3/lesson/basic-info?lessonId=$lessonId',
       '/api/v3/lesson/checkin-list?lessonId=$lessonId',
+      '/api/v3/lesson/location-checkin/eligibility?lessonId=$lessonId',
     ];
     for (final path in paths) {
       try {
@@ -457,8 +473,15 @@ class RCCourseApi extends Api {
         );
         final payload = _findQrPayload(response?.data);
         if (payload != null && payload.isNotEmpty) {
+          final full = _normalizeQrPayload(payload);
           logger.i('动态二维码：从 $path 拿到候选内容');
-          return payload;
+          return full;
+        }
+        // 服务端不一定下发整条 URL，也可能只把码值拆成 c / t / s 字段
+        final assembled = _assembleDynamicQr(response?.data);
+        if (assembled != null) {
+          logger.i('动态二维码：从 $path 的 c/t/s 字段拼出链接');
+          return assembled;
         }
       } catch (e) {
         logger.w('动态二维码：查询 $path 失败 $e');
@@ -473,9 +496,62 @@ class RCCourseApi extends Api {
     return {'authorization': 'Bearer $token'};
   }
 
+  /// 相对路径补上当前雨课堂域名；裸码原样返回（scan 会按 ticket 处理）。
+  String _normalizeQrPayload(String p) {
+    final v = p.trim();
+    if (v.startsWith('http')) return v;
+    if (v.startsWith('/')) {
+      return '${ApiService.serverHostOf(user)}$v';
+    }
+    return v;
+  }
+
+  /// 从接口响应里找同时带 c / s 的对象，拼成动态码链接。
+  /// 服务端不一定下发整条 URL，但常把码值拆成 c、t、s 字段。
+  String? _assembleDynamicQr(dynamic data, [int depth = 0]) {
+    if (depth > 8 || data == null) return null;
+    if (data is List) {
+      for (final item in data) {
+        final hit = _assembleDynamicQr(item, depth + 1);
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    if (data is Map) {
+      final c = data['c'] ?? data['dynamicQrCode'];
+      final s = data['s'] ?? data['sign'] ?? data['signature'];
+      if (c != null && s != null && c.toString().length >= 16) {
+        final qp = <String, String>{
+          'c': c.toString(),
+          if (data['t'] != null) 't': data['t'].toString(),
+          's': s.toString(),
+          'v': (data['v'] ?? 2).toString(),
+        };
+        return Uri.parse(ApiService.serverHostOf(user))
+            .replace(
+              path: '/api/v3/lesson/check-in/dynamic-qr-code',
+              queryParameters: qp,
+            )
+            .toString();
+      }
+      for (final v in data.values) {
+        final hit = _assembleDynamicQr(v, depth + 1);
+        if (hit != null) return hit;
+      }
+    }
+    return null;
+  }
+
   /// 在任意 JSON 里递归找疑似二维码内容（URL 或短码）。
+  ///
+  /// 优先认 `/dynamic-qr-code` 链接（含相对路径）；没有才按宽松规则
+  /// 找 key 带 qr/dynamic/url/code 的 URL 或短码。
   static String? _findQrPayload(dynamic data, [int depth = 0]) {
-    if (depth > 6 || data == null) return null;
+    if (depth > 8 || data == null) return null;
+
+    if (data is String) {
+      return data.contains('/dynamic-qr-code') ? data : null;
+    }
 
     if (data is List) {
       for (final item in data) {
@@ -491,7 +567,7 @@ class RCCourseApi extends Api {
         final value = entry.value;
 
         if (value is String && value.isNotEmpty) {
-          final isUrl = value.startsWith('http');
+          final isUrl = value.startsWith('http') || value.startsWith('/');
           final isShortCode =
               RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(value);
           final keyHit = key.contains('qr') ||

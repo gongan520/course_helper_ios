@@ -1,6 +1,6 @@
 {
-  "version": "1.6.27",
-  "release_notes": "1. 修动态二维码扫码签到：扫到的新格式二维码是 /api/v3/lesson/check-in/dynamic-qr-code?c=..&t=..&s=..&v=2，交给 /api/v3/app/scan 会返回 51203「请升级到最新版本后或前往微信扫码签到」。现在改为：先直接请求这条动态码链接，若不行再把 URL 里的 c 当作 checkin 的 ticket 提交（用正在上的课 lessonId，source 依次 1/46/21）\n2. checkIn 支持可选 ticket 字段（官方客户端扫码后就是带 ticket 提交；不扫码时不带）\n3. 承接 1.6.26：所有响应的 set-auth 都捕获为 Authorization，checkin 也带该头；source 补救链 1/5/21/42/46\n4. 承接 1.6.25：默认 source 46；导出日志；动态码课堂不卡死；deviceCode / 1.3.7",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.27/CourseHelper_1.6.27_unsigned.ipa",
+  "version": "1.6.28",
+  "release_notes": "1. 不扫码自动签动态码：修 Authorization 后，签到详情/课堂信息/签到列表/签到资格四个接口能读了，自动取码链路补全——整条 dynamic-qr-code 链接、相对路径（自动补域名）、拆开的 c/t/s 字段（自动拼成链接）、裸 c 值（直接当 ticket），全部能识别并自动提交签到\n2. 取码接口新增资格接口（location-checkin/eligibility），与 detail/basic-info/checkin-list 一起扫\n3. 裸码 scan 不再丢给 /app/scan（会被 51203/50033 拒），直接走 ticket 提交\n4. 承接 1.6.27：动态码链接走 ticket 提交流程；1.6.26：全程带 Authorization；source 链 1/5/21/42/46",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.28/CourseHelper_1.6.28_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
