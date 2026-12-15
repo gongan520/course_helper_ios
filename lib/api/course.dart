@@ -252,10 +252,15 @@ class RCCourseApi extends Api {
 
   /// 签到（进入课堂 + 获取 lessonToken）
   ///
-  /// [source] 标明入口：21 通用 / 42 扫码 / 44 手输 / 46 通用 / 54 定位。
-  /// 默认保持 21 不变；50070 补救时会依次换 42、46 重试，
-  /// 部分服务端只认“扫码入口”的来源标识。
-  Future<int?> checkIn(String lessonId, {int source = 21}) async {
+  /// [source] 入口编号：46 通用 / 5 普通 / 21 扫码 / 42 App 扫码 / 14 暗号 / 54 定位。
+  ///
+  /// 默认值从 21 改成 **46**：2026-11-16 同一节课实测
+  ///   source=5  → {"code":50070,"msg":"DYNAMIC_QR_CHECK_IN_REFUSED"}
+  ///   source=46 → {"code":0,"msg":"OK"} + Set-Auth
+  /// 服务端对 21/5 会误判成动态二维码直接拒绝（用户看到的就是「签不上」），
+  /// 46 是当前唯一稳定通过的通用入口。
+  /// 46 仍失败时上层 [42, 5, 21] 补救链还会依次再试。
+  Future<int?> checkIn(String lessonId, {int source = 46}) async {
     final url = '/api/v3/lesson/checkin';
     final jsonData = {
       'source': source,

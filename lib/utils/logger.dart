@@ -25,9 +25,26 @@ Future<void> initLogger() => appLogOutput.init();
 
 Future<bool?> exportLog() async {
   try {
+    // 优先导出磁盘上的完整日志（跨多次启动累计）。
+    // 内存缓冲只有最近 3000 行，重启过就只剩本次运行，
+    // 排查「昨天签到为什么没签上」时不够用。
+    var content = appLogOutput.content;
+    try {
+      final file = appLogOutput.file;
+      if (file != null && await file.exists()) {
+        final lines = await file.readAsLines();
+        if (lines.isNotEmpty) {
+          const max = 4000;
+          content = lines.length > max
+              ? lines.sublist(lines.length - max).join('\n')
+              : lines.join('\n');
+        }
+      }
+    } catch (_) {}
+
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}${Platform.pathSeparator}${_logFileName()}');
-    await file.writeAsString(appLogOutput.content);
+    await file.writeAsString(content);
 
     final shareResult = await SharePlus.instance.share(
       ShareParams(
@@ -70,6 +87,8 @@ class AppLogOutput extends LogOutput {
   }
 
   String get content => _buffer.join('\n');
+
+  File? get file => _file;
 
   @override
   void output(OutputEvent event) {

@@ -12,6 +12,7 @@ import '../service/auto_sign.dart';
 import '../service/live_activity.dart';
 import '../service/sign_history.dart';
 import '../session/account.dart';
+import '../utils/logger.dart';
 import '../utils/tab_navigator.dart';
 import 'ai_settings_page.dart';
 
@@ -387,6 +388,19 @@ class _SettingsPageState extends State<SettingsPage> {
               title: const Text('检查更新'),
               trailing: const Icon(Icons.chevron_right, size: 18),
               onTap: () => Update.checkUpdate(ignoreSkip: true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.file_upload_outlined, size: 20),
+              title: const Text('导出日志'),
+              subtitle: const Text('签到失败时把日志发给开发者，直接看服务端返回'),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+              onTap: () async {
+                final success = await exportLog();
+                if (!mounted || success == null) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(success ? '日志已分享' : '日志分享失败')),
+                );
+              },
             ),
           ]),
         ],

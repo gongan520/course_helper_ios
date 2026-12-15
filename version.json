@@ -1,6 +1,6 @@
 {
-  "version": "1.6.24",
-  "release_notes": "1. 修进课堂被「请先扫描动态二维码」卡死：以前遇到动态二维码课堂只弹一个模态框就停了，点「确定」后页面永远停在「等待课堂数据」。现在会先走完整的自动补救链（换入口 source / 裸码 scan / 服务端下发码），补救成功就直接进课堂\n2. 补救不成功时不再弹窗卡住，改为明确提示页 + 「去扫码」按钮，看清原因（已加入签到页待扫码清单，扫码后重进课堂即可）\n3. 不再对所有账号挨个补救：只处理当前课堂页账号，其余账号交给后台轮询，避免一进课堂就打一串请求",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.24/CourseHelper_1.6.24_unsigned.ipa",
+  "version": "1.6.25",
+  "release_notes": "1. 修「签不上」的真正原因：服务端对签到入口编号 source 的校验变了。同一节课实测 source=5/21 直接返回 50070 DYNAMIC_QR_CHECK_IN_REFUSED（被误判成动态二维码），而 source=46（通用入口）返回 code 0 + Set-Auth 正常签上。签到默认 source 从 21 改为 46，自动签到、手动签到、课堂页、答题都走它\n2. 设置页新增「导出日志」：点一下把最近 4000 行日志（跨多次启动累计，优先级读磁盘文件）分享出去，签到失败时能直接看服务端返回码和原因\n3. 承上一版：进课堂遇到动态二维码不再弹窗卡死，先自动补救（换入口 46/5/21/42、裸码 scan、服务端下发码），失败则显示明确提示 + 「去扫码」按钮\n4. 承上一版：app 头补齐 deviceCode；UA/xtua 对齐官方 1.3.7；签到 body 只留 lessonId + source",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.25/CourseHelper_1.6.25_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
