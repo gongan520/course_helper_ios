@@ -1,6 +1,6 @@
 {
-  "version": "1.6.28",
-  "release_notes": "1. 不扫码自动签动态码：修 Authorization 后，签到详情/课堂信息/签到列表/签到资格四个接口能读了，自动取码链路补全——整条 dynamic-qr-code 链接、相对路径（自动补域名）、拆开的 c/t/s 字段（自动拼成链接）、裸 c 值（直接当 ticket），全部能识别并自动提交签到\n2. 取码接口新增资格接口（location-checkin/eligibility），与 detail/basic-info/checkin-list 一起扫\n3. 裸码 scan 不再丢给 /app/scan（会被 51203/50033 拒），直接走 ticket 提交\n4. 承接 1.6.27：动态码链接走 ticket 提交流程；1.6.26：全程带 Authorization；source 链 1/5/21/42/46",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.28/CourseHelper_1.6.28_unsigned.ipa",
+  "version": "1.6.29",
+  "release_notes": "1. 修上一版扫描漏洞：补救链会把 lessonId（19位纯数字）丢给 scan，v1.6.28 的裸码分支会把它误当 ticket 提交。现在纯数字不再走裸码分支\n2. 修「检查更新：所有源均失败」：raw.githubusercontent.com 国内直连不通，新增 fastly.jsdelivr.net（实测200）并放到最前，gh-proxy 兜底，超时 8s→5s\n3. 承接：动态码自动取码（detail/basic-info/checkin-list/eligibility → URL/相对路径/c,t,s拼链接/裸c → ticket checkin）；全程 Authorization；source 链 1/5/21/42/46",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.29/CourseHelper_1.6.29_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

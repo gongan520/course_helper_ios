@@ -10,10 +10,14 @@ import '../utils/storage.dart';
 class Update {
   static const _skipVersionKey = 'skip_version';
 
-  // 多源版本信息地址（依次尝试，翻墙环境 raw 最实时，国内加速源 gh-proxy 兜底）
+  // 多源版本信息地址（依次尝试）。
+  // 2026-12 日志实测：raw.githubusercontent.com 国内直连失败，部分 gh 代理也不通，
+  // 三个源全挂 -> 日志「检查更新：所有源均失败」。
+  // fastly.jsdelivr.net 与 gh-proxy.com 实测 200，放最前，其余兜底。
   static const _versionUrlList = [
-    'https://raw.githubusercontent.com/gongan520/course_helper_ios/main/version.json',
+    'https://fastly.jsdelivr.net/gh/gongan520/course_helper_ios@main/version.json',
     'https://gh-proxy.com/https://raw.githubusercontent.com/gongan520/course_helper_ios/main/version.json',
+    'https://raw.githubusercontent.com/gongan520/course_helper_ios/main/version.json',
     'https://ghproxy.net/https://raw.githubusercontent.com/gongan520/course_helper_ios/main/version.json',
   ];
   static const _latestReleasePageUrl = 'https://github.com/gongan520/course_helper_ios/releases/latest';
@@ -24,8 +28,8 @@ class Update {
     logger.i('检查更新：当前版本 v$currentVersion, ignoreSkip=$ignoreSkip');
 
     final dio = Dio();
-    dio.options.connectTimeout = const Duration(seconds: 8);
-    dio.options.receiveTimeout = const Duration(seconds: 8);
+    dio.options.connectTimeout = const Duration(seconds: 5);
+    dio.options.receiveTimeout = const Duration(seconds: 5);
 
     Map<String, dynamic>? data;
     for (final url in _versionUrlList) {

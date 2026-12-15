@@ -346,9 +346,12 @@ class RCCourseApi extends Api {
 
   Future<int?> scan(String qrCodeUrl) async {
     final trimmed = qrCodeUrl.trim();
+    // 补救链里还会把 lessonId 丢进来（scan(lessonId)，19 位纯数字）。
+    // 纯数字不是码，不能走下面的裸码分支，否则会被当 ticket 提交。
+    final isNumericOnly = RegExp(r'^\d+$').hasMatch(trimmed);
     // 裸 c 值（从服务端接口字段里直接捞到的码，不含 URL 结构）：
     // 直接当 ticket 走 checkin；丢给 /app/scan 只会 51203 / 50033。
-    if (!trimmed.contains('/') && trimmed.length >= 16) {
+    if (!isNumericOnly && !trimmed.contains('/') && trimmed.length >= 16) {
       return _signInWithTicket(trimmed);
     }
     // 2026-12 新格式动态二维码：
