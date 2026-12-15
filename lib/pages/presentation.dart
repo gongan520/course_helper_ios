@@ -25,6 +25,7 @@ import '../service/auto_sign.dart';
 import '../service/sign_history.dart';
 import '../utils/logger.dart';
 import '../utils/storage.dart';
+import '../utils/tab_navigator.dart';
 import '../utils/time.dart';
 
 @pragma('vm:entry-point')
@@ -75,6 +76,11 @@ class _PresentationPageState extends State<PresentationPage> {
   bool _isLoading = false;
   bool _isInitialized = false;
   final List<TimelineEvent> _timeline = [];
+
+  /// 这节课要求扫动态二维码、且自动补救没成功：没有 lessonToken 进不去，
+  /// 页面不能一直转圈「等待课堂数据」，改成明确提示 + 去扫码入口。
+  bool _needScanQr = false;
+  String _needScanQrAccount = '';
 
   Problem? _currentProblem;
   String? _timelineProblemId; // 从timeline点击的题目
@@ -154,6 +160,9 @@ class _PresentationPageState extends State<PresentationPage> {
 
   Future<void> _initialize() async {
     await _checkToken();
+    // 没拿到 lessonToken（动态码没签上）：WebSocket 的 hello 没有 auth，
+    // 连了也只会永远停在「等待课堂数据」，不如直接给扫码出口
+    if (_needScanQr) return;
     _connectWebSocket();
   }
 
@@ -251,24 +260,31 @@ class _PresentationPageState extends State<PresentationPage> {
         }
 
         if (result == 50070) {
-          // 该课堂已开启动态二维码签到，请扫码签到进班
-          if (mounted) {
-            showDialog(
-              context: context,
-              builder: (BuildContext context) {
-                return AlertDialog(
-                  content: const Text('请先扫描动态二维码'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('确定')
-                    ),
-                  ]
-                );
-              },
+          // 以前这里只弹一个模态框就 break：既不尝试补救、也没给出路，
+          // 点完「确定」页面永远停在「等待课堂数据」。
+          // 现在走完整的动态码补救链（换入口 source / 裸码 scan /
+          // 服务端下发码），补救失败则进待扫码清单并切到明确的扫码提示。
+          // 只对页面账号做补救：其他账号有后台轮询负责，避免一次进课堂
+          // 就把所有账号挨个打一遍。
+          if (user.uid == _pageUser?.uid) {
+            final ok = await AutoSignService().resolveRainDynamicQr(
+              user: user,
+              courseName: widget.title,
+              courseId: '',
+              lessonId: widget.lessonId,
             );
+            if (ok) {
+              signedUsers.add(user);
+              continue;
+            }
+            if (mounted) {
+              setState(() {
+                _needScanQr = true;
+                _needScanQrAccount = user.name;
+              });
+            }
           }
-          break;
+          continue;
         }
 
         if (mounted) {
@@ -1167,6 +1183,43 @@ class _PresentationPageState extends State<PresentationPage> {
     );
   }
 
+  /// 需要扫码时的页面：给出原因 + 出口，不再无尽转圈
+  Widget _buildNeedScanQr() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.qr_code_scanner, size: 48, color: Colors.grey),
+            const SizedBox(height: 16),
+            const Text(
+              '这节课要求扫描动态二维码',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${_needScanQrAccount.isEmpty ? '' : '$_needScanQrAccount · '}'
+              '自动补救没成功，已加入「签到」页的待扫码清单。\n'
+              '扫码签到后重新进入课堂即可。',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: Colors.grey, height: 1.5),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                mainTabNotifier.value = 1;
+              },
+              icon: const Icon(Icons.qr_code_scanner, size: 18),
+              label: const Text('去扫码'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -1194,21 +1247,23 @@ class _PresentationPageState extends State<PresentationPage> {
                 ],
               ),
             )
-          : !_isInitialized
-              ? const Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      CircularProgressIndicator(),
-                      SizedBox(height: 16),
-                      Text(
-                        '等待课堂数据...',
-                        style: TextStyle(color: Colors.grey),
+          : _needScanQr
+              ? _buildNeedScanQr()
+              : !_isInitialized
+                  ? const Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 16),
+                          Text(
+                            '等待课堂数据...',
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                )
-              : _isFullScreen
+                    )
+                  : _isFullScreen
                   ? ColoredBox(
                       color: Colors.black,
                       child: _buildFullScreenPPT(),

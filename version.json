@@ -1,6 +1,6 @@
 {
-  "version": "1.6.23",
-  "release_notes": "1. 雨课堂客户端版本对齐到官方的 1.3.7（上一版写的 1.3.6 不对）：UA 的 yuketang/<版本> 与 xtua 的 tag 一起更新，服务端按版本校验时不会再被当成旧客户端\n2. 承接上一版：app 头补齐 deviceCode / device-code；签到 body 只留 lessonId + source（去掉会被当成「跳过校验」信号的 joinIfNotIn）\n3. 承接上一版：动态码补救入口链 46 → 5 → 21 → 42；签到失败把服务端 msg 写进记录与通知；set-auth 不再强解\n4. 承接上一版：Podfile 锁定 BMPLocationKit 2.1.4，修复百度定位 SDK 2.1.5 导致的 iOS 构建失败",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.23/CourseHelper_1.6.23_unsigned.ipa",
+  "version": "1.6.24",
+  "release_notes": "1. 修进课堂被「请先扫描动态二维码」卡死：以前遇到动态二维码课堂只弹一个模态框就停了，点「确定」后页面永远停在「等待课堂数据」。现在会先走完整的自动补救链（换入口 source / 裸码 scan / 服务端下发码），补救成功就直接进课堂\n2. 补救不成功时不再弹窗卡住，改为明确提示页 + 「去扫码」按钮，看清原因（已加入签到页待扫码清单，扫码后重进课堂即可）\n3. 不再对所有账号挨个补救：只处理当前课堂页账号，其余账号交给后台轮询，避免一进课堂就打一串请求",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.24/CourseHelper_1.6.24_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

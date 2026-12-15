@@ -909,6 +909,20 @@ class AutoSignService {
   /// 50070 只说明「这节课要求动态码校验」，并不等于没签上：
   /// 先复查 eligibility，已签就直接记成功。
   ///
+  /// 供课堂页调用：进课堂遇到 50070 时走完整的动态码补救链路。
+  ///
+  /// 返回 true 表示已签上（调用方可继续正常流程）；
+  /// false 表示未签上，已进待扫码清单并记录。
+  Future<bool> resolveRainDynamicQr({
+    required User user,
+    required String courseName,
+    required String courseId,
+    required String lessonId,
+  }) {
+    final api = RCCourseApi(user);
+    return _handleRainDynamicQrCode(user, api, courseName, courseId, lessonId);
+  }
+
   /// 确认未签时**不能标记终态**——动态码是服务端签发并登记在注册表里的短码，
   /// 客户端算不出来（伪造会返回 50033），只能等用户去扫。
   /// 因此这里放进待扫码清单、提供「去扫码」卡片，并返回 false 让下一轮继续复查：
