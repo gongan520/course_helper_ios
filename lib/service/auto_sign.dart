@@ -1044,48 +1044,29 @@ class AutoSignService {
     String courseName,
     String lessonId,
   ) async {
-    // 0) 网页端头尝试：2026-12 起 app 头 + app 会话会被服务端一律判成
-    //    动态二维码（50070）；网页端是用同一 cookie + Referer 正常签的。
-    //    这里先不换会话、只换头试一次，签上就省得再走下面的路。
-    for (final source in const [46, 1]) {
-      try {
-        final code =
-            await api.checkIn(lessonId, source: source, webHeaders: true);
-        logger.i('动态码补救(web头)：${user.name} · $courseName source=$source 返回 $code');
-        if (code == 0) return true;
-      } catch (e) {
-        logger.w('动态码补救(web头)：source=$source 异常 $e');
-      }
-    }
-
-    // 入口编号回退链：46 通用 / 1 普通 / 5 普通 / 21 扫码 / 42 App 扫码。
-    // 1 来自另一个可用实现（yuketang_helper 的 sign_in 默认 source=1，
-    // 登录后全程带 Authorization）—— 对方能自动签，说明 1 这条路走得通。
-    for (final source in const [1, 5, 21, 42, 46]) {
+    // 0) 2026-12 起新版头（x-app-flow:v3 + version:1.3.7 + joinIfNotIn:true）
+    //    已补齐，普通课直接 source 21/46 就能签；动态码课仍会 50070。
+    //    先试一遍，成功即停止（不再无脑跑 7 个 source）。
+    for (final source in const [46, 21]) {
       try {
         final code = await api.checkIn(lessonId, source: source);
         logger.i('动态码补救：${user.name} · $courseName source=$source 返回 $code');
         if (code == 0) return true;
+        // 50070 说明这节课确实开启动态码，换 source 无用，直接进入取码
+        if (code == 50070) break;
       } catch (e) {
         logger.w('动态码补救：source=$source 异常 $e');
       }
     }
 
-    try {
-      final code = await api.scan(lessonId);
-      logger.i('动态码补救：${user.name} · $courseName scan(lessonId) 返回 $code');
-      if (code == 0) return true;
-    } catch (e) {
-      logger.w('动态码补救：scan(lessonId) 异常 $e');
-    }
-
+    // 1) 从课堂接口取服务端下发的动态码（有的话走 verify → ticket → checkin）
     try {
       final payload = await api.fetchDynamicQrPayload(lessonId);
       if (payload == null || payload.isEmpty) {
-        logger.i('动态码补救：${user.name} · $courseName 服务端未下发码');
+        logger.i('动态码补救：${user.name} · $courseName 服务端未下发码，需扫码');
         return false;
       }
-      final code = await api.scan(payload);
+      final code = await api.scan(payload, preferLessonId: lessonId);
       logger.i('动态码补救：${user.name} · $courseName 抓到码后 scan 返回 $code');
       if (code == 0) return true;
     } catch (e) {
@@ -1096,11 +1077,20 @@ class AutoSignService {
   }
 
   /// 扫码完成后清掉待扫码条目（扫码入口调用）
-  void resolveQrPending(String lessonId) {
+  void resolveQrPending(String lessonId, {String? requestKey}) {
+    // 指定账号时只清该账号的条目，避免把同节课其他账号的待办一起清掉
+    if (requestKey != null && requestKey.isNotEmpty) {
+      _pendingQrSigns.remove('$requestKey|$lessonId');
+      final uid = requestKey.contains(':')
+          ? requestKey.split(':').last
+          : requestKey;
+      _pendingManualSigns.remove('rc|$uid|$lessonId');
+      _bumpPendingRevision();
+      return;
+    }
     final keys = _pendingQrSigns.keys
         .where((k) => k.endsWith('|$lessonId'))
         .toList();
-    if (keys.isEmpty) return;
     for (final k in keys) {
       _pendingQrSigns.remove(k);
     }

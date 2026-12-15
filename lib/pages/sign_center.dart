@@ -122,9 +122,11 @@ class _SignCenterPageState extends State<SignCenterPage> {
               _toast('账号不存在');
               return;
             }
-            final code = await RCCourseApi(user).scan(result);
+            final code = await RCCourseApi(user)
+                .scan(result, preferLessonId: p.lessonId);
             if (code == 0) {
-              AutoSignService().resolveQrPending(p.lessonId);
+              AutoSignService()
+                  .resolveQrPending(p.lessonId, requestKey: user.requestKey);
               _toast('扫码签到成功');
               _loadHistory();
             } else {

@@ -264,40 +264,30 @@ class RCCourseApi extends Api {
 
   /// 签到（进入课堂 + 获取 lessonToken）
   ///
-  /// [source] 入口编号：46 通用 / 5 普通 / 21 扫码 / 42 App 扫码 / 14 暗号 / 54 定位。
+  /// [source] 入口编号：21 扫码 / 42 App 扫码 / 46 通用 / 5 普通 / 1 普通。
   ///
-  /// 默认值从 21 改成 **46**：2026-11-16 同一节课实测
-  ///   source=5  → {"code":50070,"msg":"DYNAMIC_QR_CHECK_IN_REFUSED"}
-  ///   source=46 → {"code":0,"msg":"OK"} + Set-Auth
-  /// 服务端对 21/5 会误判成动态二维码直接拒绝（用户看到的就是「签不上」），
-  /// 46 是当前唯一稳定通过的通用入口。
-  /// 46 仍失败时上层 [42, 5, 21] 补救链还会依次再试。
+  /// 2026-12 官方新版流程（所有可用实现一致）：
+  ///   POST /api/v3/app/qr-code/verify {qrContent, qrTime} → ticket
+  ///   POST /api/v3/lesson/checkin {source:21, lessonId,
+  ///        joinIfNotIn:true, ticket} → code 0 + lessonToken
+  /// 缺 `ticket` 对动态码课必返 50070；不扫码的普通课不带 ticket
+  /// 且必须带 `joinIfNotIn:true`，否则同样可能被拒。
   Future<int?> checkIn(String lessonId,
-      {int source = 46, String? ticket, bool webHeaders = false}) async {
+      {int source = 46, String? ticket, bool joinIfNotIn = true}) async {
     final url = '/api/v3/lesson/checkin';
     final jsonData = <String, dynamic>{
       'source': source,
       'lessonId': lessonId,
-      // 只允许这两个字段。2026-11 服务端收紧后，额外的 joinIfNotIn 会被当成
-      // 「想跳过校验」的信号打回（实测：带它返回非 0，去掉即正常）。
-      // 串课防护已经前移到调用前用 getOwnCourseIds 校验课程归属，
-      // 不属于自己的课根本不会走到这里，不需要靠这个字段兜底。
+      'joinIfNotIn': joinIfNotIn,
     };
-    // 动态二维码凭证：扫码得到的动态码 URL 里的 c 值。
-    // 不扫码时不带这个字段（官方客户端不扫码时是 ticket:null，等价于不带）。
     if (ticket != null && ticket.isNotEmpty) {
       jsonData['ticket'] = ticket;
     }
-    // 带上 Authorization（登录等接口下发的 set-auth）：
-    // 官方客户端全程带这个头，签到也带；不带时服务端对动态码课的判定
-    // 更容易直接 50070，其它鉴权接口则直接 401。
-    // webHeaders=true：换网页端头（Referer）再试——app 头一律 50070 时的备选。
     final response = await ApiService.sendRequest(
       url,
       method: 'POST',
       body: jsonData,
-      headers: webHeaders ? {..._webHeaders, ...?_authHeaders} : _authHeaders,
-      overrideBaseHeaders: webHeaders,
+      headers: _authHeaders,
       userId: user?.requestKey,
     );
     if (response == null) {
@@ -347,105 +337,171 @@ class RCCourseApi extends Api {
   int? lastCheckInCode;
   String lastCheckInMsg = '';
 
-  Future<int?> scan(String qrCodeUrl) async {
-    final trimmed = qrCodeUrl.trim();
-    // 补救链里还会把 lessonId 丢进来（scan(lessonId)，19 位纯数字）。
-    // 纯数字不是码，不能走下面的裸码分支，否则会被当 ticket 提交。
-    final isNumericOnly = RegExp(r'^\d+$').hasMatch(trimmed);
-    // 裸 c 值（从服务端接口字段里直接捞到的码，不含 URL 结构）：
-    // 直接当 ticket 走 checkin；丢给 /app/scan 只会 51203 / 50033。
-    if (!isNumericOnly && !trimmed.contains('/') && trimmed.length >= 16) {
-      return _signInWithTicket(trimmed);
-    }
-    // 2026-12 新格式动态二维码：
-    //   https://<host>/api/v3/lesson/check-in/dynamic-qr-code?c=<code>&t=<ts>&s=<sig>&v=2
-    // 把这条链接交给 /api/v3/app/scan 会返回 51203
-    // 「请升级到最新版本后或前往微信扫码签到」——服务端不认这条路。
-    // 正确做法是用 URL 里的 c 作 ticket 走 checkin。
-    if (trimmed.contains('/dynamic-qr-code')) {
-      return _signInDynamicQrUrl(trimmed);
-    }
-
-    final url = '/api/v3/app/scan';
-    final jsonData = {'url': trimmed};
-    final response = await ApiService.sendRequest(url, method: 'POST', body: jsonData, userId: user?.requestKey);
-    if (response == null) return null;
-    
-    final data = response.data;
-    final int code = data['code'];
-    if (code == 0) {
-      final lessonId = data['data']['value'];
-      final response = await checkIn(lessonId);
-      return response;
-    } else {
-      return code;
-    }
-  }
-
-  /// 用动态二维码链接签到。
+  /// 扫码签到总入口（扫老师屏幕上的二维码，或自动取到的动态码）。
   ///
-  /// 链接本身是二维码格式 v2：`c`（码值）、`t`（签发时间）、`s`（签名）、`v=2`。
-  /// 链接里没有 lessonId，需要从「当前正在上的课」取。
-  Future<int?> _signInDynamicQrUrl(String qrUrl) async {
-    final c = Uri.tryParse(qrUrl)?.queryParameters['c'] ?? '';
+  /// 2026-12-11 官方新版动态二维码完整链路（多个可用实现一致）：
+  ///   1. POST /api/v3/app/qr-code/verify  {qrContent, qrTime}
+  ///        → data.{ticket, lessonId, role}
+  ///   2. POST /api/v3/app/scan {url}
+  ///        → data.value = lessonId（旧链接/普通码也靠它）
+  ///   3. POST /api/v3/lesson/checkin
+  ///        {source:21, lessonId, joinIfNotIn:true, ticket}
+  /// ticket 是「本账号用二维码原文 + 当前时间」向服务端换的一次性凭证；
+  /// 以前把 URL 里的 c 直接当 ticket，服务端不认 → 50070。
+  /// 必须带 x-app-flow:v3 + version:1.3.7 请求头，否则 scan 直接 51203。
+  Future<int?> scan(String qrCodeUrl, {String? preferLessonId}) async {
+    final raw = qrCodeUrl.trim();
+    if (raw.isEmpty) return null;
 
-    // 1) 直接请求这条动态码链接：服务端识别 c+t+s 后可能直接完成签到
+    // 纯数字（lessonId）不是二维码，直接拒绝，别浪费请求
+    if (RegExp(r'^\d+$').hasMatch(raw)) {
+      logger.w('扫码内容为纯数字，不是二维码: $raw');
+      lastCheckInCode = 50033;
+      lastCheckInMsg = '扫码内容不是有效二维码';
+      return 50033;
+    }
+
+    final host = ApiService.serverHostOf(user);
+    final qrContent = raw.startsWith('/') ? '$host$raw' : raw;
+
+    // 裸 c 值（服务端字段拼不出完整 URL 时的兜底）：直接走 ticket 提交流程
+    if (!qrContent.contains('/') && qrContent.length >= 16) {
+      return _signInWithTicket(qrContent, preferLessonId: preferLessonId);
+    }
+
+    // 1) verify 换票
+    String? ticket;
+    String? verifyLessonId;
     try {
-      final direct = await ApiService.sendRequest(
-        qrUrl,
-        headers: {..._webHeaders, ...?_authHeaders},
-        overrideBaseHeaders: true,
+      final resp = await ApiService.sendRequest(
+        '/api/v3/app/qr-code/verify',
+        method: 'POST',
+        body: {
+          'qrContent': qrContent,
+          'qrTime': DateTime.now().millisecondsSinceEpoch,
+        },
+        headers: _authHeaders,
         userId: user?.requestKey,
       );
-      final body = direct?.data;
+      final body = resp?.data;
       if (body is Map && body['code'] is int) {
         final code = body['code'] as int;
-        lastCheckInCode = code;
-        lastCheckInMsg = (body['msg'] ?? '').toString();
-        if (code == 0) {
-          logger.i('动态码直连签到成功: ${body['msg'] ?? ''}');
-          return 0;
+        final msg = (body['msg'] ?? '').toString();
+        logger.i('动态码 verify: code=$code msg=$msg');
+        if (code == 0 && body['data'] is Map) {
+          final d = body['data'] as Map;
+          ticket = (d['ticket'] ?? '').toString();
+          verifyLessonId =
+              (d['lessonId'] ?? d['lesson_id'] ?? '').toString();
+          logger.i(
+              '动态码 verify 成功: lessonId=$verifyLessonId ticket长度=${ticket.length}');
         }
-        logger.w('动态码直连返回 $code: ${body['msg'] ?? ''}');
       }
     } catch (e) {
-      logger.w('动态码直连异常: $e');
+      logger.w('动态码 verify 异常: $e');
     }
 
-    if (c.isEmpty) return null;
-    return _signInWithTicket(c, fallbackTicket: qrUrl);
-  }
-
-  /// 用 ticket（动态码 c）找正在上的课提交 checkin。
-  ///
-  /// 不扫码自动签时，码从签到详情/课堂信息里捞（fetchDynamicQrPayload），
-  /// 这里负责把 c 当 ticket 提交——官方客户端扫码后也是这样带 ticket 的。
-  Future<int?> _signInWithTicket(String ticket, {String? fallbackTicket}) async {
-    String? lessonId;
+    // 2) app/scan 换 lessonId（兼容旧版链接 / 普通二维码 / 邀请码）
+    String? lessonId = verifyLessonId;
+    int? scanCode;
     try {
-      final onLesson = await getOnLesson(userId: user?.requestKey);
-      if (onLesson != null) {
-        for (final e in onLesson) {
-          if (e is Map && e['lessonId'] != null) {
-            lessonId = e['lessonId'].toString();
-            break;
+      final resp = await ApiService.sendRequest(
+        '/api/v3/app/scan',
+        method: 'POST',
+        body: {'url': qrContent},
+        headers: _authHeaders,
+        userId: user?.requestKey,
+      );
+      final body = resp?.data;
+      if (body is Map && body['code'] is int) {
+        scanCode = body['code'] as int;
+        final msg = (body['msg'] ?? '').toString();
+        logger.i('扫码 scan: code=$scanCode msg=$msg');
+        if (scanCode == 0 && body['data'] is Map) {
+          final d = body['data'] as Map;
+          final v = d['value'] ?? d['lessonId'];
+          if (v != null && v.toString().isNotEmpty) {
+            lessonId = v.toString();
           }
+        } else if (scanCode != 0 && (lessonId == null || lessonId.isEmpty)) {
+          lastCheckInCode = scanCode;
+          lastCheckInMsg = msg;
         }
       }
     } catch (e) {
-      logger.w('动态码取 on-lesson 失败: $e');
+      logger.w('扫码 scan 异常: $e');
     }
-    if (lessonId == null || lessonId.isEmpty) return null;
 
-    for (final source in const [1, 46, 21]) {
-      final code = await checkIn(lessonId, source: source, ticket: ticket);
-      logger.i('动态码 ticket 签到 source=$source 返回 $code');
+    // 3) 仍没有 lessonId：从当前正在上的课里取（动态码 URL 不含 lessonId）
+    if (lessonId == null || lessonId.isEmpty) {
+      lessonId = await _pickOnLessonId(preferLessonId: preferLessonId);
+    }
+    if (lessonId == null || lessonId.isEmpty) {
+      logger.w('扫码后仍未拿到 lessonId（scanCode=$scanCode）');
+      return lastCheckInCode ?? scanCode ?? 50033;
+    }
+
+    // 4) 带 ticket 提交（新版动态码的标准路径）
+    if (ticket != null && ticket.isNotEmpty) {
+      for (final source in const [21, 46]) {
+        final code = await checkIn(lessonId, source: source, ticket: ticket);
+        logger.i('动态码 ticket 提交 source=$source 返回 $code');
+        if (code == 0) return 0;
+      }
+    }
+
+    // 5) 旧链路：不带 ticket 直签（普通二维码 / 邀请码课堂）
+    for (final source in const [21, 42, 46]) {
+      final code = await checkIn(lessonId, source: source);
+      logger.i('扫码后直接签到 source=$source 返回 $code');
       if (code == 0) return 0;
     }
-    // 退一步：把整条 URL 当 ticket 再试一次
-    if (fallbackTicket != null && fallbackTicket.isNotEmpty) {
-      final code = await checkIn(lessonId, source: 1, ticket: fallbackTicket);
-      logger.i('动态码整条URL作ticket 返回 $code');
+
+    // 6) 兜底：把 URL 里的 c 当 ticket 再提交一次（兼容旧服务端）
+    final c = Uri.tryParse(qrContent)?.queryParameters['c'] ?? '';
+    if (c.isNotEmpty && c != ticket) {
+      for (final source in const [21, 46]) {
+        final code = await checkIn(lessonId, source: source, ticket: c);
+        logger.i('动态码 c 值 ticket 提交 source=$source 返回 $code');
+        if (code == 0) return 0;
+      }
+    }
+    return lastCheckInCode;
+  }
+
+  /// 从「正在上的课」里取 lessonId；有 preferLessonId 时优先匹配它。
+  Future<String?> _pickOnLessonId({String? preferLessonId}) async {
+    try {
+      final onLesson = await getOnLesson(userId: user?.requestKey);
+      if (onLesson == null || onLesson.isEmpty) return preferLessonId;
+      final ids = <String>[];
+      for (final e in onLesson) {
+        if (e is Map && e['lessonId'] != null) {
+          final id = e['lessonId'].toString();
+          if (id.isNotEmpty) ids.add(id);
+        }
+      }
+      if (preferLessonId != null &&
+          preferLessonId.isNotEmpty &&
+          (ids.isEmpty || ids.contains(preferLessonId))) {
+        return preferLessonId;
+      }
+      return ids.isNotEmpty ? ids.first : preferLessonId;
+    } catch (e) {
+      logger.w('动态码取 on-lesson 失败: $e');
+      return preferLessonId;
+    }
+  }
+
+  /// 裸 ticket（服务端字段直接给出的码值）提交。
+  Future<int?> _signInWithTicket(String ticket, {String? preferLessonId}) async {
+    final lessonId =
+        await _pickOnLessonId(preferLessonId: preferLessonId);
+    if (lessonId == null || lessonId.isEmpty) return null;
+
+    for (final source in const [21, 46, 1]) {
+      final code = await checkIn(lessonId, source: source, ticket: ticket);
+      logger.i('动态码 ticket 签到 source=$source 返回 $code');
       if (code == 0) return 0;
     }
     return lastCheckInCode;

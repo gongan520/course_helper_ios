@@ -41,7 +41,11 @@ class HeadersManager {
 
   static const _rcDeviceCode = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
-  static const _rcAppUA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) '
+  // UA 与下面的 brand/systemversion 必须指向同一台设备，
+  // 不一致（Pixel 7 / Android 13 vs Pixel 9 Pro / Android 16）会被风控
+  // 当成伪造客户端，直接 50070 / 400。
+  static const _rcAppUA = 'Mozilla/5.0 (Linux; Android $_systemVersion; '
+      '$_deviceModel Build/BP4A.260205.002) '
       'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 '
       'Mobile Safari/537.36 yuketang/$_rcVersion';
 
@@ -57,6 +61,11 @@ class HeadersManager {
     'isphysicaldevice': 'true',
     'xtbz': 'ykt',
     'x-client': 'app',
+    // 2026-12-11 雨课堂修复动态码校验时新增的两个必需头：
+    // 缺少 x-app-flow / version 时 /api/v3/app/scan 返回 51203
+    // 「请升级到最新版本后或前往微信扫码签到」，checkin 也一律 50070。
+    'x-app-flow': 'v3',
+    'version': _rcVersion,
     'deviceCode': _rcDeviceCode,
     'device-code': _rcDeviceCode,
   };
@@ -319,10 +328,14 @@ class ApiService {
     onPlatformChange = () async {
       if (PlatformManager().isChaoxing) {
         _dio.options.baseUrl = '';
-        _dio.options.headers = HeadersManager.chaoxingHeaders;
+        // 请求头统一由 sendRequest 按平台/账号拼接。
+        // 不能再写进 BaseOptions：Dio 会把它复制进每个请求，
+        // overrideBaseHeaders 的纯 web 头会被残留的 app 头污染
+        // （x-client: app + desktop UA 混用 → 网关 401）。
+        _dio.options.headers = const {};
       } else if (PlatformManager().isRainClassroom) {
         _dio.options.baseUrl = serverBaseUrlMap[PlatformManager().currentServer]!;
-        _dio.options.headers = HeadersManager.rainClassroomHeaders;
+        _dio.options.headers = const {};
       }
     };
   }

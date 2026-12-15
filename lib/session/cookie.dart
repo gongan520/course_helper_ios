@@ -38,14 +38,20 @@ class CookieInterceptor extends Interceptor {
               PlatformManager().isRainClassroom;
           if (rain) {
             final cookieMap = Map.fromEntries(cookies.map((c) => MapEntry(c.name, c.value)));
-            options.headers['x-csrftoken'] = cookieMap['csrftoken'];
+            final csrf = cookieMap['csrftoken'];
+            if (csrf != null && csrf.isNotEmpty) {
+              options.headers['x-csrftoken'] = csrf;
+            }
             // x-uid 必须是真实 uid，不能带平台前缀；
             // 找不到账号（登录流程）时干脆不发，避免把「chaoxing:」这类键发出去
             final uid = requestUser?.uid;
             if (uid != null && uid.isNotEmpty) {
               options.headers['x-uid'] = uid;
             }
-            options.headers['sessionid'] = cookieMap['sessionid'];
+            final sid = cookieMap['sessionid'];
+            if (sid != null && sid.isNotEmpty) {
+              options.headers['sessionid'] = sid;
+            }
           }
         }
       }

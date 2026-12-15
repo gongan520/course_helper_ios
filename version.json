@@ -1,6 +1,6 @@
 {
-  "version": "1.6.31",
-  "release_notes": "1. 诊断确认：服务端所有接口都不下发 set-auth（登录/签到响应都是空的），所以上一版「等 token 再读详情」的路走不通。改为不需要 token 的方式读详情\n2. 签到详情/课堂信息/签到列表/资格接口改用网页端头（xtbz + 同源 Referer + cookie），不再依赖 Authorization——网页端就是这么读的，app 头 + app 会话会被网关 401\n3. 签到本身增加网页端头尝试（source 46/1）：app 头+app 会话一律判动态码 50070 时，同 cookie 换 Referer 头再试\n4. 移除「无 Authorization 就跳过取码」的拦截，取码链路恢复工作",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.31/CourseHelper_1.6.31_unsigned.ipa",
+  "version": "1.6.32",
+  "release_notes": "1. 动态二维码走官方 2026-12 新版换票流程：/api/v3/app/qr-code/verify {qrContent, qrTime} 拿一次性 ticket，再 /api/v3/lesson/checkin {source:21, lessonId, joinIfNotIn:true, ticket} 提交；之前把链接里的 c 直接当 ticket 服务端不认（50070）\n2. 请求头补齐 x-app-flow:v3 与 version:1.3.7（缺了 scan 直接 51203）；UA 与 brand/systemversion 统一为同一台设备\n3. checkin 恢复 joinIfNotIn:true；_dio.options.headers 清空，修复 web 请求头被残留 app 头污染导致 401\n4. cookie 缺失时不再向请求头写入 null（x-csrftoken/sessionid）\n5. 50070 补救链缩短：先 source 46/21，再取服务端码，去掉 scan(lessonId) 无效请求；扫码入口支持按待扫码条目优先匹配 lessonId",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.32/CourseHelper_1.6.32_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }

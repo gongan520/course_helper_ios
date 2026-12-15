@@ -623,7 +623,7 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
       allAccounts,
       (user) async {
         final api = RCCourseApi(user);
-        return await api.scan(qrCodeUrl);
+        return await api.scan(qrCodeUrl, preferLessonId: lessonId);
       },
     );
 
