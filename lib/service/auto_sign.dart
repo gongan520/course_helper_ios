@@ -797,7 +797,7 @@ class AutoSignService {
       }
 
       // 课程名映射：onLesson 仅含 courseId/lessonId，通过课程列表补全课程名（仅用于展示）
-      final ownCourses = await RCCourseApi.getCoursesList(onLesson, user.uid);
+      final ownCourses = await RCCourseApi.getCoursesList(onLesson, user.requestKey);
       final courseByLesson = <String, Course>{};
       for (final c in ownCourses ?? const <Course>[]) {
         final lid = c.lessonId;
@@ -844,7 +844,8 @@ class AutoSignService {
             // 先判定签到方式：需要定位签到就走定位链路，否则就是普通签到。
             // 判定和提交都在 _autoRainLocationCheckIn 里完成。
             final loc = await _autoRainLocationCheckIn(
-                user, api, courseName, courseId, lessonId);
+                user, api, courseName, courseId, lessonId,
+                checkInSucceeded: true);
             if (loc == _LocResult.notNeeded) {
               _failLogged.remove('${user.requestKey}|$lessonId');
               _recordSignHistory(
@@ -941,7 +942,11 @@ class AutoSignService {
 
     Map<String, dynamic>? status;
     try {
-      status = await api.getCheckIn(lessonId: lessonId);
+      if (api.bearerToken != null && api.bearerToken!.isNotEmpty) {
+        status = await api.getCheckIn(lessonId: lessonId);
+      } else {
+        logger.i('雨课堂账号 ${user.name} 无 Authorization，跳过资格查询（必 401）');
+      }
     } catch (e) {
       logger.w('雨课堂账号 ${user.name} 查询签到状态失败: $e');
     }
@@ -1131,8 +1136,17 @@ class AutoSignService {
     RCCourseApi api,
     String courseName,
     String courseId,
-    String lessonId,
-  ) async {
+    String lessonId, {
+    bool checkInSucceeded = false,
+  }) async {
+    // 08:14/08:16 日志实证：资格接口必须带 lesson 级 Bearer，
+    // 没有 Authorization 就是 401 空包。之前每次失败都白打一个 401。
+    if (api.bearerToken == null || api.bearerToken!.isEmpty) {
+      // checkIn 已经返回 0：服务端认定签到成功，只是拿不到资格详情，
+      // 按普通签到处理，绝不能因为少一个查询把成功漏记。
+      if (checkInSucceeded) return _LocResult.notNeeded;
+      return _LocResult.retry;
+    }
     Map<String, dynamic>? status;
     try {
       status = await api.getCheckIn(lessonId: lessonId);
@@ -1140,7 +1154,12 @@ class AutoSignService {
       logger.w('雨课堂账号 ${user.name} 查询位置签到状态失败: $e');
     }
     if (status == null) return _LocResult.retry;
-    if (status['signed'] == true) return _LocResult.done; // 已签到
+    if (status['signed'] == true) {
+      // checkIn 刚成功、资格接口回 signed:true：属于普通签到成功，
+      // 必须返回 notNeeded 让调用方记成功记录 + 弹成功通知；
+      // 返回 done 会走「已处理完但不记成功」分支（08:17 日志的 bug）。
+      return checkInSucceeded ? _LocResult.notNeeded : _LocResult.done;
+    }
     if (status['needLocationSignIn'] != true) return _LocResult.notNeeded; // 无需位置签到
 
     // 资格接口明确说不能签（旁听身份不在签到名单、课堂限制等）：

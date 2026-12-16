@@ -517,8 +517,15 @@ class RCCourseApi extends Api {
   Future<String?> fetchDynamicQrPayload(String lessonId) async {
     // 之前这里要求必须有 Bearer——但 2026-12 服务端所有响应都不下发
     // set-auth（诊断日志：响应无 set-auth: /api/v3/user/login/app），
-    // Bearer 永远为空，取码永远被跳过。实测这几条是网页端接口：
-    // 用 cookie + Referer（web 头）就能读，不需要 Bearer。
+    // 08:14 日志实证：这四个接口在 50070 窗口内没有 Bearer 时全部 401
+    // 空 body（每轮 4 个 401 + 堆栈）。不要再白发请求，
+    // 明确记录「无 Bearer 跳过取码」，和「服务端未下发码」区分开。
+    final token = bearerToken;
+    if (token == null || token.isEmpty) {
+      logger.i('动态二维码：无 Authorization，跳过取码（这些接口必 401）');
+      return null;
+    }
+
     final paths = <String>[
       '/api/v3/lesson/checkin/detail?lessonId=$lessonId',
       '/api/v3/lesson/basic-info?lessonId=$lessonId',

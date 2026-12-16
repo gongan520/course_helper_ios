@@ -1,6 +1,6 @@
 {
-  "version": "1.6.33",
-  "release_notes": "1. 动态二维码走官方 2026-12 新版换票流程：/api/v3/app/qr-code/verify {qrContent, qrTime} 拿一次性 ticket，再 /api/v3/lesson/checkin {source:21, lessonId, joinIfNotIn:true, ticket} 提交；之前把链接里的 c 直接当 ticket 服务端不认（50070）\n2. 请求头补齐 x-app-flow:v3 与 version:1.3.7（缺了 scan 直接 51203）；UA 与 brand/systemversion 统一为同一台设备\n3. checkin 恢复 joinIfNotIn:true；_dio.options.headers 清空，修复 web 请求头被残留 app 头污染导致 401\n4. cookie 缺失时不再向请求头写入 null（x-csrftoken/sessionid）\n5. 50070 补救链缩短：先 source 46/21，再取服务端码，去掉 scan(lessonId) 无效请求；扫码入口支持按待扫码条目优先匹配 lessonId",
-  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.33/CourseHelper_1.6.33_unsigned.ipa",
+  "version": "1.6.34",
+  "release_notes": "1. 修复签到成功后不记记录/不弹通知的 bug：checkIn 返回 0 且资格接口 signed:true 时，以前返回 done 导致跳过成功记录；现在按普通签到成功处理（08:17:06 日志即此情况）\n2. 减少 401 噪音：无 Bearer 时不再请求 detail/basic-info/checkin-list/eligibility，日志区分「无 Authorization 跳过」与「服务端未下发码」\n3. 修复课程列表请求传 user.uid 应为 requestKey 的账号隔离问题\n4. 说明：动态二维码开启期间服务端只认扫码换到的 ticket，不扫码拿不到码；本版保证老师关掉动态码/切普通签到后第一时间自动签上并正确记录成功",
+  "ipa_url": "https://github.com/gongan520/course_helper_ios/releases/download/v1.6.34/CourseHelper_1.6.34_unsigned.ipa",
   "page_url": "https://github.com/gongan520/course_helper_ios/releases/latest"
 }
